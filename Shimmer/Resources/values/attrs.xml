@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="ShimmerFrameLayout">
+        <!-- The static background color of the shimmer -->
+        <attr name="shimmer_base_color" format="color" />
+        <!-- The shimmering highlight color -->
+        <attr name="shimmer_highlight_color" format="color" />
+        <!-- The tilt of the shimmer in degrees -->
+        <attr name="shimmer_angle" format="float" />
+        <!-- Duration of the animation in ms -->
+        <attr name="shimmer_duration" format="integer" />
+        <!-- Repeat count (infinite = -1) -->
+        <attr name="shimmer_repeat_count" format="integer" />
+        <!-- Repeat mode (restart = 1, reverse = 2) -->
+        <attr name="shimmer_repeat_mode" format="enum">
+            <enum name="restart" value="1" />
+            <enum name="reverse" value="2" />
+        </attr>
+        <!-- Width of the highlight (0.0 - 1.0) -->
+        <attr name="shimmer_intensity" format="float" />
+        <!-- Sharpness of the fade at edges (0.0 - 1.0) -->
+        <attr name="shimmer_dropoff" format="float" />
+        <!-- Whether to start automatically -->
+        <attr name="shimmer_auto_start" format="boolean" />
+        <!-- IsLoading bindable property -->
+        <attr name="shimmer_is_loading" format="boolean" />
+        <!-- Base Alpha (0-255) -->
+        <attr name="shimmer_base_alpha" format="integer" />
+        <!-- Highlight Alpha (0-255) -->
+        <attr name="shimmer_highlight_alpha" format="integer" />
+
+        <!-- New: Animation Direction -->
+        <attr name="shimmer_direction" format="enum">
+            <enum name="left_to_right" value="0" />
+            <enum name="right_to_left" value="1" />
+            <enum name="top_to_bottom" value="2" />
+            <enum name="bottom_to_top" value="3" />
+            <!-- Follow the layout direction (RTL-aware) -->
+            <enum name="start_to_end" value="4" />
+            <enum name="end_to_start" value="5" />
+        </attr>
+
+        <!-- New: Shimmer Shape -->
+        <attr name="shimmer_shape" format="enum">
+            <enum name="linear" value="0" />
+            <enum name="radial" value="1" />
+        </attr>
+
+        <!-- Advanced: Repeating Delay (ms) -->
+        <attr name="shimmer_repeat_delay" format="integer" />
+
+        <!-- Advanced: Mask Mode (Content-aware) -->
+        <attr name="shimmer_use_mask" format="boolean" />
+
+        <!-- Accessibility: force a static alpha pulse instead of a moving sweep. Auto-detected
+             from the system's animator duration scale when not explicitly set. -->
+        <attr name="shimmer_reduce_motion" format="boolean" />
+
+        <!-- With shimmer_use_mask: keep the base color so masked content is repainted as a skeleton -->
+        <attr name="shimmer_mask_uses_base_color" format="boolean" />
+
+        <!-- ShimmerFrameLayout only: turn descendant TextViews/ImageViews into skeleton bars while loading -->
+        <attr name="shimmer_auto_skeleton" format="boolean" />
+
+        <!-- ShimmerGroup only (along with shimmer_duration and shimmer_repeat_delay): per-child
+             phase offset in ms for a cascading sweep, and gradient sharing between identical children -->
+        <attr name="shimmer_stagger_delay" format="integer" />
+        <attr name="shimmer_use_shared_shader" format="boolean" />
+    </declare-styleable>
+</resources>

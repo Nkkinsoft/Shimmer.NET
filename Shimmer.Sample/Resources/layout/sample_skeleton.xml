@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shimmer.net.widgets.ShimmerFrameLayout 
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp"
+    app:shimmer_duration="1200"
+    app:shimmer_repeat_delay="400"
+    app:shimmer_use_mask="true"
+    app:shimmer_is_loading="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <View android:layout_width="match_parent" android:layout_height="200dp" android:background="@color/shimmer_base" android:layout_marginBottom="16dp"/>
+        <View android:layout_width="match_parent" android:layout_height="32dp" android:background="@color/shimmer_base" android:layout_marginBottom="8dp"/>
+        <View android:layout_width="200dp" android:layout_height="20dp" android:background="@color/shimmer_base" android:layout_marginBottom="24dp"/>
+        
+        <View android:layout_width="match_parent" android:layout_height="100dp" android:background="@color/shimmer_base" android:layout_marginBottom="16dp"/>
+        <View android:layout_width="match_parent" android:layout_height="100dp" android:background="@color/shimmer_base" />
+
+    </LinearLayout>
+
+</shimmer.net.widgets.ShimmerFrameLayout>

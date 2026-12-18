@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="Com.Nkkinsoft.Shimmer.Sample">
+  <application android:label="Shimmer.Sample" android:icon="@mipmap/ic_launcher" android:supportsRtl="true"></application>
+</manifest>

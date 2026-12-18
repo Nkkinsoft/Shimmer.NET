@@ -1,0 +1,67 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android36.0;net11.0-android37.0</TargetFrameworks>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <OutputType>Library</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>15</LangVersion>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**;bin\**;obj\**</DefaultItemExcludes>
+
+    <!-- NuGet Metadata -->
+    <PackageId>Shimmer.NET</PackageId>
+    <Version>2.0.1</Version>
+    <Authors>NkkinSoft</Authors>
+    <Description>A high-performance, pure C# shimmer and skeleton-loading library for .NET Android. Features AutoSkeleton (turns existing TextViews/ImageViews into placeholders automatically), PorterDuff content-aware masking, synchronized multi-view sweeping with a shared shader (ShimmerGroup), Loading/Content/Error state transitions with a built-in retry view, ShimmerRecyclerView, ShimmerTextView/ShimmerImageView, code-built presets, automatic dark mode, and reduced-motion support. 100% C#, no Java/Kotlin bindings required. .NET 10/11 compatible, trim-safe, AOT-compatible.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/NkkinSoft/Shimmer.NET</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/NkkinSoft/Shimmer.NET</RepositoryUrl>
+    <PackageTags>android;shimmer;skeleton;loading;ui;dotnet;net10;net11;synchronization;porterduff;masking;autoskeleton;placeholder;recyclerview;darkmode;accessibility;shimmer-group;aot;trimmable</PackageTags>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+
+    <!-- Reproducible builds + debuggable packages -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <Deterministic>true</Deterministic>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <!-- Fail the pack if the public API differs from the published 2.0.0 (downloaded from nuget.org). -->
+    <PackageValidationBaselineVersion>2.0.0</PackageValidationBaselineVersion>
+    <PackageReleaseNotes>2.0.1: no longer requires preview features. 2.0.0 was built with EnablePreviewFeatures, which marked the assembly [RequiresPreviewFeatures] and forced every app using it to opt in to preview features (CA2252 errors). Removed that and the runtime settings that have no effect in a library; trimming/AOT analyzers are now enabled. Same API as 2.0.0. See CHANGELOG.md.</PackageReleaseNotes>
+
+    <!-- Trimming/AOT analyzers back the "trim-safe" claim in the description; warnings show up in the build. -->
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <!-- Root namespace -->
+    <RootNamespace>Shimmer.NET</RootNamespace>
+    <AssemblyName>Shimmer.NET</AssemblyName>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>portable</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+    <IncludeSymbols>true</IncludeSymbols>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Remove="Resources\values\attrs.xml" />
+    <AndroidResource Include="Resources\values\attrs.xml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Xamarin.AndroidX.RecyclerView" Version="1.4.0.6" />
+  </ItemGroup>
+  
+  <ItemGroup>
+    <None Include="..\README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Shimmer.Sample/Shimmer.Sample.csproj">
+    <Deploy />
+  </Project>
+  <Project Path="Shimmer.Tests/Shimmer.Tests.csproj" />
+  <Project Path="Shimmer/Shimmer.csproj" />
+</Solution>

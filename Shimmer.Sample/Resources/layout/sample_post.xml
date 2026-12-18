@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_margin="8dp"
+    app:cardCornerRadius="12dp"
+    app:cardElevation="2dp">
+
+    <shimmer.net.widgets.ShimmerFrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:shimmer_duration="1500"
+        app:shimmer_repeat_delay="400"
+        app:shimmer_use_mask="true"
+        app:shimmer_is_loading="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Post Header -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="12dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                
+                <View
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/circle_shape" />
+                
+                <View
+                    android:layout_width="120dp"
+                    android:layout_height="14dp"
+                    android:layout_marginStart="12dp"
+                    android:background="@color/shimmer_base" />
+            </LinearLayout>
+
+            <!-- Main Post Image -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="200dp"
+                android:background="@color/shimmer_base" />
+
+            <!-- Content Lines -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="12dp"
+                android:orientation="vertical">
+                
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="12dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@color/shimmer_base" />
+                
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="12dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@color/shimmer_base" />
+
+                <View
+                    android:layout_width="200dp"
+                    android:layout_height="12dp"
+                    android:background="@color/shimmer_base" />
+            </LinearLayout>
+
+        </LinearLayout>
+    </shimmer.net.widgets.ShimmerFrameLayout>
+</androidx.cardview.widget.CardView>

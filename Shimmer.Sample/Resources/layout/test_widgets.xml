@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <shimmer.net.widgets.ShimmerFrameLayout
+        android:id="@+id/testFrame"
+        android:layout_width="match_parent"
+        android:layout_height="60dp"
+        app:shimmer_base_color="#112233"
+        app:shimmer_highlight_color="#445566"
+        app:shimmer_base_alpha="200"
+        app:shimmer_highlight_alpha="180"
+        app:shimmer_angle="30"
+        app:shimmer_duration="1234"
+        app:shimmer_repeat_count="3"
+        app:shimmer_repeat_mode="reverse"
+        app:shimmer_repeat_delay="250"
+        app:shimmer_intensity="0.4"
+        app:shimmer_dropoff="0.6"
+        app:shimmer_direction="top_to_bottom"
+        app:shimmer_shape="radial"
+        app:shimmer_use_mask="true"
+        app:shimmer_auto_start="false"
+        app:shimmer_is_loading="true"
+        app:shimmer_reduce_motion="true" />
+
+    <shimmer.net.widgets.ShimmerTextView
+        android:id="@+id/testText"
+        android:layout_width="match_parent"
+        android:layout_height="30dp"
+        android:text="Hello"
+        app:shimmer_duration="777"
+        app:shimmer_direction="right_to_left"
+        app:shimmer_is_loading="true"
+        app:shimmer_reduce_motion="false" />
+
+    <shimmer.net.widgets.ShimmerImageView
+        android:id="@+id/testImage"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:src="@mipmap/ic_launcher"
+        app:shimmer_duration="888"
+        app:shimmer_intensity="0.5"
+        app:shimmer_is_loading="false"
+        app:shimmer_reduce_motion="false" />
+
+    <shimmer.net.widgets.ShimmerGroup
+        android:id="@+id/testGroup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <shimmer.net.widgets.ShimmerFrameLayout
+            android:id="@+id/testGroupChildA"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            app:shimmer_is_loading="true"
+            app:shimmer_reduce_motion="false" />
+
+        <LinearLayout
+            android:id="@+id/testGroupNested"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <shimmer.net.widgets.ShimmerFrameLayout
+                android:id="@+id/testGroupChildB"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                app:shimmer_is_loading="true"
+                app:shimmer_reduce_motion="false" />
+        </LinearLayout>
+    </shimmer.net.widgets.ShimmerGroup>
+
+    <shimmer.net.widgets.ShimmerRecyclerView
+        android:id="@+id/testRecycler"
+        android:layout_width="match_parent"
+        android:layout_height="120dp" />
+</LinearLayout>

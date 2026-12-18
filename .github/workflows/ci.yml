@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+          global-json-file: global.json
+      - name: Run host unit tests
+        shell: pwsh
+        run: |
+          dotnet run --project Shimmer.Tests/Shimmer.Tests.csproj -f net10.0 -c Release --nologo
+          dotnet run --project Shimmer.Tests/Shimmer.Tests.csproj -f net11.0 -c Release --nologo
+      - name: Install Android workload
+        run: dotnet workload install android
+      - name: Build & Pack Shimmer.NET
+        run: dotnet pack Shimmer/Shimmer.csproj -c Release -o artifacts/nuget --nologo
+      - name: Build Shimmer.Sample
+        run: dotnet build Shimmer.Sample/Shimmer.Sample.csproj -c Release -f net11.0-android --nologo
