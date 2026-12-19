@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
@@ -30,3 +31,14 @@ jobs:
         run: dotnet pack Shimmer/Shimmer.csproj -c Release -o artifacts/nuget --nologo
       - name: Build Shimmer.Sample
         run: dotnet build Shimmer.Sample/Shimmer.Sample.csproj -c Release -f net11.0-android --nologo
+      - name: Push to nuget.org
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if (-not $env:NUGET_API_KEY) {
+            Write-Host "::notice::No NUGET_API_KEY secret: packages were not published."
+            exit 0
+          }
+          dotnet nuget push "artifacts/nuget/*.nupkg" --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
