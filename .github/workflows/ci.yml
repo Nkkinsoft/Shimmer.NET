@@ -38,7 +38,12 @@ jobs:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           if (-not $env:NUGET_API_KEY) {
-            Write-Host "::notice::No NUGET_API_KEY secret: packages were not published."
-            exit 0
+            Write-Host "::error::Missing NUGET_API_KEY secret."
+            exit 1
           }
-          dotnet nuget push "artifacts/nuget/*.nupkg" --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+          $packages = Get-ChildItem -Path artifacts/nuget -Filter *.nupkg
+          if (-not $packages) { throw "No .nupkg files found in artifacts/nuget." }
+          foreach ($package in $packages) {
+            Write-Host "Pushing $($package.Name)"
+            dotnet nuget push $package.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+          }
