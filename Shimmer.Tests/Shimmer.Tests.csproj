@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\Shimmer\Drawables\ShimmerOptions.cs" Link="ShimmerOptions.cs" />
     <Compile Include="..\Shimmer\Helpers\ShimmerMath.cs" Link="ShimmerMath.cs" />
   </ItemGroup>
 </Project>

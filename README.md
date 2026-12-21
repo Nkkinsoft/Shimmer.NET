@@ -1,4 +1,4 @@
-﻿# Shimmer.NET
+# Shimmer.NET
 
 A high-performance, pure C# shimmer/skeleton-loading library for .NET Android. No Java/Kotlin bindings — the gradient engine, view widgets, and state machine are all native C#.
 
@@ -24,7 +24,7 @@ A high-performance, pure C# shimmer/skeleton-loading library for .NET Android. N
 ## Installation
 
 ```xml
-<PackageReference Include="Shimmer.NET" Version="2.0.1" />
+<PackageReference Include="Shimmer.NET" Version="2.1.0" />
 ```
 
 Targets `net10.0-android` and `net11.0-android` (minimum Android 7.0, API 24). Requires the .NET Android workload. Use 2.0.1 or later: 2.0.0 required apps to enable preview features.
@@ -33,7 +33,7 @@ Targets `net10.0-android` and `net11.0-android` (minimum Android 7.0, API 24). R
 
 ### `ShimmerDrawable`
 
-The core engine: a `Drawable` that builds a `LinearGradient`/`RadialGradient` shader (base → highlight → base) and repositions it every animation tick. Exposes every visual/timing knob (`Direction`, `Shape`, `Intensity`, `Dropoff`, `Angle`, `Duration`, `RepeatDelay`, `RepeatCount`, `RepeatMode`, `Interpolator`, `AutoStart`, `ReduceMotion`) so you can drive it manually if you're not using `ShimmerFrameLayout`.
+The core engine: a `Drawable` that builds a `LinearGradient`/`RadialGradient` shader (base → highlight → base) and repositions it every animation tick. Exposes every visual/timing knob (`Style`, `Direction`, `Shape`, `Intensity`, `Dropoff`, `Angle`, `Duration`, `RepeatDelay`, `RepeatCount`, `RepeatMode`, `Interpolator`, `AutoStart`, `ReduceMotion`, `ApplyPalette(...)`) so you can drive it manually if you're not using `ShimmerFrameLayout`.
 
 ### `ShimmerFrameLayout`
 
@@ -42,20 +42,21 @@ A `FrameLayout` (XML tag `shimmer.net.widgets.ShimmerFrameLayout`) that owns a `
 - **Overlay mode** (default): draws the shimmer on top of your placeholder views.
 - **Mask mode** (`app:shimmer_use_mask="true"`): the shimmer only paints where child content already has non-transparent pixels — see [Masking mode](#masking-mode).
 - A `ShimmerState` (`Loading` / `Content` / `Error`) state machine via `State` / `SetState(...)`, with automatic alpha cross-fading.
-- `ShowError(message, retryText, onRetry)` to generate and show a retry view without building your own layout.
-- `AutoSkeleton()` to turn your real content into a skeleton while loading: every descendant `TextView`/`ImageView` gets a rounded placeholder bar with its text/image hidden, restored automatically when loading ends. It renders in mask mode with the base color kept, so only the bars are painted. Bars use each view's own bounds, so give text views a fixed size or placeholder text; nested Shimmer widgets are skipped.
+- `ShowError(message, retryText, onRetry)` (and an overload accepting a custom `iconResId`) to generate and show a retry view without building your own layout.
+- `AutoSkeleton()` / `AutoSkeleton(ShimmerSkeletonOptions)` to turn your real content into a skeleton while loading: every descendant `TextView`/`ImageView` gets a rounded placeholder (with optional multi-line text bars, circular square images, custom colors/radii, and per-view opt-out via `SetAutoSkeletonSkip`), restored automatically when loading ends. Nested Shimmer widgets and `RecyclerView`s are skipped.
+- `ApplyPalette(ShimmerPalette)` and opt-in `ApplyMaterial3Colors()` for theme-aware color schemes.
 
 ### `ShimmerGroup`
 
-A `LinearLayout` that runs a single shared `ValueAnimator` and pushes its progress into every descendant `ShimmerFrameLayout`, so a profile header, a card, and a list can all sweep in lockstep. Children are re-scanned only when the view hierarchy or layout changes. The clock runs only while the group is attached, its window has focus, and at least one child is loading. Set `StaggerDelay` (ms) for a cascading sweep where each child runs that much behind the previous one. Set `UseSharedShader = true` to build one gradient for children of identical size and appearance instead of one per child (`IsClockRunning` and `ShimmerDrawable.IsUsingSharedShader` expose the state).
+A `LinearLayout` that runs a single shared `ValueAnimator` and pushes its progress into every descendant `ShimmerFrameLayout`, `ShimmerTextView`, and `ShimmerImageView`, so a profile header, a card, labels, and a list can all sweep in lockstep. Children are re-scanned only when the view hierarchy or layout changes, and nested `ShimmerGroup`s remain independent. The clock runs only while the group is attached, its window has focus, and at least one child is loading. Set `StaggerDelay` (ms) for a cascading sweep where each child runs that much behind the previous one. Set `UseSharedShader = true` to build one gradient for children of identical size and appearance instead of one per child (`IsClockRunning` and `ShimmerDrawable.IsUsingSharedShader` expose the state).
 
 ### `ShimmerTextView` / `ShimmerImageView`
 
-`TextView` (XML tag `shimmer.net.widgets.ShimmerTextView`) and `ImageView` (`shimmer.net.widgets.ShimmerImageView`) subclasses that each own their own `ShimmerDrawable` directly — no wrapping `ShimmerFrameLayout` needed for a single label or thumbnail. Same `app:shimmer_*` attributes, same overlay/mask draw modes, same `IsLoading` toggle. Mask mode only shows anything over pixels the view already renders, so an empty `TextView` or an `ImageView` with no image/background has nothing to mask onto — give it real content/background first, or leave `shimmer_use_mask` off (the default) to use the overlay sweep instead.
+`TextView` (XML tag `shimmer.net.widgets.ShimmerTextView`) and `ImageView` (`shimmer.net.widgets.ShimmerImageView`) subclasses that each own their own `ShimmerDrawable` directly — no wrapping `ShimmerFrameLayout` needed for a single label or thumbnail. Same `app:shimmer_*` attributes, same overlay/mask draw modes, `IsLoading`, `Pause()`/`Resume()`, and `ApplyPalette(...)`. Mask mode only shows anything over pixels the view already renders, so an empty `TextView` or an `ImageView` with no image/background has nothing to mask onto — give it real content/background first, or leave `shimmer_use_mask` off (the default) to use the overlay sweep instead.
 
 ### `ShimmerRecyclerView`
 
-A thin `RecyclerView` wrapper. `ShowLoading(layoutId, count)` swaps in a throwaway adapter that inflates `layoutId` as pure, unbound placeholders; `HideLoading()` restores whatever adapter was set beforehand.
+A `RecyclerView` wrapper with a single lifecycle-gated synchronized clock driving every visible placeholder row in lockstep. Use `ShowLoading(layoutId, count)` for XML row layouts or `ShowLoading(ctx => ShimmerPresets.CreateMediaRow(ctx), count)` for code-built presets; `HideLoading()` restores whatever adapter was set beforehand.
 
 ### `ShimmerPresets`
 
@@ -64,8 +65,10 @@ Static factories that build a ready-to-add `ShimmerFrameLayout` (or `ShimmerGrou
 - `ShimmerPresets.CreateProfile(context, cornerRadius = 8f)` — circular avatar + two rounded text lines.
 - `ShimmerPresets.CreatePost(context, cornerRadius = 8f)` — rounded image block + rounded text lines.
 - `ShimmerPresets.CreateList(context, itemCount = 5, cornerRadius = 8f)` — `itemCount` synchronized post rows inside a `ShimmerGroup`.
-- `ShimmerPresets.CreateComment(context, lineCount = 2, cornerRadius = 8f)` — small circular avatar, author line, and body lines whose last line is shorter.
+- `ShimmerPresets.CreateComment(context, lineCount = 2, cornerRadius = 8f)` (+ seeded overload) — small circular avatar, author line, and body lines whose last line is shorter.
 - `ShimmerPresets.CreateGrid(context, columns = 2, rows = 3, tileHeightDp = 120f, cornerRadius = 8f)` — gallery/product tiles (image block + caption) swept by a single shimmer.
+- `ShimmerPresets.CreateMediaRow` / `CreateMediaList` (+ seeded overloads) — RTL-aware horizontal media/news rows and synchronized feeds.
+- `ShimmerPresets.CreateChips` — horizontal row of rounded chip placeholders.
 
 All of them use density-independent dimensions (`cornerRadius` is in dp) and pick their placeholder color from `ShimmerTheme` (via `GradientDrawable`, not a flat rectangle), so they scale across screens, adapt to dark mode automatically, and read as rounded skeletons rather than hard-edged blocks.
 
@@ -88,6 +91,7 @@ All attributes are declared once and shared by every widget that owns a `Shimmer
 | `shimmer_dropoff` | float (0–1) | Edge softness of the highlight. |
 | `shimmer_direction` | enum: `left_to_right`, `right_to_left`, `top_to_bottom`, `bottom_to_top`, `start_to_end`, `end_to_start` | `start_to_end`/`end_to_start` follow the layout direction, so the sweep reverses in RTL layouts (Arabic, Hebrew). |
 | `shimmer_shape` | enum: `linear`, `radial` | |
+| `shimmer_style` | enum: `sweep`, `pulse`, `wave` | Visual animation style. Default `sweep`. |
 | `shimmer_use_mask` | boolean | Enables content-aware `PorterDuff` masking. |
 | `shimmer_mask_uses_base_color` | boolean | With `shimmer_use_mask`: repaint masked content in the base/highlight colors (skeleton look). |
 | `shimmer_auto_skeleton` | boolean | `ShimmerFrameLayout` only: turns descendant `TextView`s/`ImageView`s into skeleton bars while loading (same as calling `AutoSkeleton()`). |
@@ -97,14 +101,14 @@ All attributes are declared once and shared by every widget that owns a `Shimmer
 
 Any omitted attribute uses the documented theme-aware/default value.
 
-`ShimmerGroup` reads its own subset of the same attributes:
+`ShimmerGroup` (and `ShimmerRecyclerView` for timing) reads its own subset of the same attributes:
 
 | Attribute | Type | Notes |
 |---|---|---|
 | `shimmer_duration` | integer (ms) | Shared sweep duration. Default `1000`. |
 | `shimmer_repeat_delay` | integer (ms) | Pause between shared sweeps. |
 | `shimmer_stagger_delay` | integer (ms) | Per-child offset for a cascading sweep. `0` (default) keeps children in sync. |
-| `shimmer_use_shared_shader` | boolean | Share one gradient between identical children. |
+| `shimmer_use_shared_shader` | boolean | `ShimmerGroup` only: share one gradient between identical children. |
 
 ## Runtime API reference
 
@@ -116,11 +120,12 @@ void Start();                              // ensures the animator exists and (r
 void Stop();                               // cancels the animator without resetting state
 bool IsStarted { get; }
 float Progress { get; set; }               // used by ShimmerGroup when IsExternallyDriven
-bool IsExternallyDriven { get; set; }       // true while a ShimmerGroup owns the clock
+bool IsExternallyDriven { get; set; }       // true while a ShimmerGroup/ShimmerRecyclerView owns the clock
 bool AutoStart { get; set; }               // false stops automatic/running animation
 
 Color BaseColor { get; set; }
 Color HighlightColor { get; set; }
+void ApplyPalette(ShimmerPalette palette, bool isDarkMode);
 float Angle { get; set; }
 long Duration { get; set; }
 long RepeatDelay { get; set; }
@@ -131,6 +136,7 @@ float Dropoff { get; set; }                // clamped 0..1
 ShimmerDirection Direction { get; set; }
 ShimmerDirection ResolvedDirection { get; } // StartToEnd/EndToStart resolved against the layout direction
 ShimmerShape Shape { get; set; }
+ShimmerStyle Style { get; set; }            // Sweep | Pulse | Wave
 bool UseMask { get; set; }
 bool ReduceMotion { get; set; }            // static alpha pulse instead of a moving sweep
 bool MaskUsesBaseColor { get; set; }       // with UseMask: repaint masked content in base/highlight colors (skeleton look)
@@ -148,9 +154,15 @@ bool IsLoading { get; set; }                                      // convenience
 void SetState(ShimmerState state, bool animate = true);
 void SetErrorView(View errorView);
 void ShowError(string message, string retryText = "Retry", Action? onRetry = null);
+void ShowError(string message, string retryText, int iconResId, Action? onRetry = null);
 void Pause();                                                     // stop the sweep, keep State as-is
 void Resume();                                                    // resume if still Loading
 void AutoSkeleton();                                              // skeleton from real TextViews/ImageViews while Loading
+void AutoSkeleton(ShimmerSkeletonOptions options);                // custom radius/color, circular images, multi-line text
+static void SetAutoSkeletonSkip(View view, bool skip);
+static bool IsAutoSkeletonSkipped(View view);
+void ApplyPalette(ShimmerPalette palette);
+bool ApplyMaterial3Colors();
 ```
 
 ### `ShimmerGroup`
@@ -160,6 +172,7 @@ long Duration { get; set; }
 long RepeatDelay { get; set; }
 long StaggerDelay { get; set; }      // per-child offset for a cascading sweep (0 = in sync)
 bool UseSharedShader { get; set; }   // share one gradient across identical children
+IInterpolator Interpolator { get; set; }
 bool IsClockRunning { get; }         // false when nothing is loading or the window lacks focus
 ```
 
@@ -168,12 +181,22 @@ bool IsClockRunning { get; }         // false when nothing is loading or the win
 ```csharp
 ShimmerDrawable ShimmerDrawable { get; }
 bool IsLoading { get; set; }               // passthrough to ShimmerDrawable.IsLoading
+void Pause();
+void Resume();
+void ApplyPalette(ShimmerPalette palette);
 ```
 
 ### `ShimmerRecyclerView`
 
 ```csharp
+bool IsLoading { get; }
+bool IsClockRunning { get; }
+long Duration { get; set; }
+long RepeatDelay { get; set; }
+long StaggerDelay { get; set; }
+IInterpolator Interpolator { get; set; }
 void ShowLoading(int loadingLayoutId, int itemCount = 10);
+void ShowLoading(Func<Context, View> viewFactory, int itemCount = 10);
 void HideLoading();
 ```
 

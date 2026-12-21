@@ -3,6 +3,7 @@ using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Runtime;
 using Android.Views.Animations;
+using Shimmer.NET.Helpers;
 
 namespace Shimmer.NET.Drawables;
 
@@ -39,12 +40,14 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     private readonly float[] _gradientPositions = new float[3];
 
     private ValueAnimator? _valueAnimator;
+    private DrawableAnimatorListener? _animatorListener;
     private float _animatedRange = 1f;
     private Shader? _shader;
 
     // Borrowed from a ShimmerGroup; owned and disposed by the group, never by this drawable.
     private Shader? _sharedShader;
     private bool _usingSharedShader;
+    private bool _sharedMatrixApplied;
 
     private Color _baseColor = Color.LightGray;
     private Color _highlightColor = Color.White;
@@ -60,6 +63,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     private bool _autoStart = true;
     private ShimmerDirection _direction = ShimmerDirection.LeftToRight;
     private ShimmerShape _shape = ShimmerShape.Linear;
+    private ShimmerStyle _style = ShimmerStyle.Sweep;
     private bool _reduceMotion = false;
 
     // Mirrors the Drawable's layout direction (pushed by the hosting widget) so Draw() can resolve
@@ -68,7 +72,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
     // Tracks the alpha last set via the Drawable's own SetAlpha(int) contract (called by Android
     // and by ShimmerFrameLayout's Loading/Content cross-fade), independent of whatever Draw()
-    // pulses _shimmerPaint.Alpha to internally when ReduceMotion is on.
+    // pulses _shimmerPaint.Alpha to internally when ReduceMotion/Pulse/Wave is active.
     private int _externalAlpha = 255;
 
     // Per-frame state mirrored on the managed side so Draw() doesn't cross JNI for it every
@@ -80,7 +84,21 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     private float _left;
     private float _top;
     private bool _animatorRunning;
+    private bool _isReversedIteration;
     private int _lastPaintAlpha = -1;
+    private bool _disposed;
+
+    internal float CachedWidth => _width;
+    internal float CachedHeight => _height;
+    internal bool HasZeroOrigin => _left == 0f && _top == 0f;
+    internal bool IsDisposed => _disposed;
+
+    /// <summary>
+    /// Internal notification fired whenever an appearance or bounds-size property changes so an
+    /// owning <see cref="Shimmer.NET.Widgets.ShimmerGroup"/> only re-evaluates shared shaders
+    /// when something actually changed instead of polling every frame.
+    /// </summary>
+    internal event EventHandler? AppearanceChanged;
 
     /// <summary>
     /// Whether the view hosting this drawable can currently be seen (attached, shown, window
@@ -146,8 +164,8 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
     /// <summary>
     /// Gets or sets the animation progress (0.0 to 1.0). Values above 1.0 represent the
-    /// repeat-delay phase, during which nothing is drawn. Used for external synchronization
-    /// (e.g. ShimmerGroup).
+    /// repeat-delay phase, during which nothing is drawn in overlay mode. Used for external
+    /// synchronization (e.g. ShimmerGroup).
     /// </summary>
     public float Progress
     {
@@ -157,7 +175,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             field = float.IsFinite(value) ? Math.Max(value, 0f) : 0f;
             // Nothing is drawn while not loading (see ShimmerCompositing), so a group ticking a
             // content-state child at 60fps shouldn't force it to redraw.
-            if (IsLoading) InvalidateSelf();
+            if (IsLoading && !_disposed) InvalidateSelf();
         }
     }
 
@@ -167,7 +185,14 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public Color BaseColor
     {
         get => _baseColor;
-        set { _baseColor = value; UpdateShader(); InvalidateSelf(); }
+        set
+        {
+            if (_baseColor == value) return;
+            _baseColor = value;
+            UpdateShader();
+            OnAppearanceChanged();
+            InvalidateSelf();
+        }
     }
 
     /// <summary>
@@ -176,7 +201,28 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public Color HighlightColor
     {
         get => _highlightColor;
-        set { _highlightColor = value; UpdateShader(); InvalidateSelf(); }
+        set
+        {
+            if (_highlightColor == value) return;
+            _highlightColor = value;
+            UpdateShader();
+            OnAppearanceChanged();
+            InvalidateSelf();
+        }
+    }
+
+    /// <summary>
+    /// Applies a curated <see cref="ShimmerPalette"/> in a single shader rebuild.
+    /// </summary>
+    public void ApplyPalette(ShimmerPalette palette, bool isDarkMode)
+    {
+        var (baseColor, highlightColor, _) = ShimmerTheme.GetPaletteColors(palette, isDarkMode);
+        if (_baseColor == baseColor && _highlightColor == highlightColor) return;
+        _baseColor = baseColor;
+        _highlightColor = highlightColor;
+        UpdateShader();
+        OnAppearanceChanged();
+        InvalidateSelf();
     }
 
     /// <summary>
@@ -187,7 +233,14 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         get => _angle;
         // Angle only affects the rotation matrix applied per-frame in Draw(), not the
         // gradient's color stops, so it doesn't need to rebuild the shader.
-        set { _angle = value; InvalidateSelf(); }
+        set
+        {
+            float normalized = ShimmerMath.NormalizeAngle(value, 20f);
+            if (_angle == normalized) return;
+            _angle = normalized;
+            OnAppearanceChanged();
+            InvalidateSelf();
+        }
     }
 
     /// <summary>
@@ -196,7 +249,13 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public long Duration
     {
         get => _duration;
-        set { _duration = Math.Max(1L, value); ResetAnimation(); }
+        set
+        {
+            long normalized = ShimmerMath.NormalizeDuration(value);
+            if (_duration == normalized) return;
+            _duration = normalized;
+            ResetAnimation();
+        }
     }
 
     /// <summary>
@@ -205,7 +264,13 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public long RepeatDelay
     {
         get => _repeatDelay;
-        set { _repeatDelay = Math.Max(0L, value); ResetAnimation(); }
+        set
+        {
+            long normalized = ShimmerMath.NormalizeRepeatDelay(value);
+            if (_repeatDelay == normalized) return;
+            _repeatDelay = normalized;
+            ResetAnimation();
+        }
     }
 
     /// <summary>
@@ -214,7 +279,13 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public int RepeatCount
     {
         get => _repeatCount;
-        set { _repeatCount = Math.Max(ValueAnimator.Infinite, value); ResetAnimation(); }
+        set
+        {
+            int normalized = ShimmerMath.NormalizeRepeatCount(value);
+            if (_repeatCount == normalized) return;
+            _repeatCount = normalized;
+            ResetAnimation();
+        }
     }
 
     /// <summary>
@@ -225,9 +296,11 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         get => (ValueAnimatorRepeatMode)_repeatMode;
         set
         {
-            _repeatMode = value == ValueAnimatorRepeatMode.Reverse
+            int normalized = value == ValueAnimatorRepeatMode.Reverse
                 ? (int)ValueAnimatorRepeatMode.Reverse
                 : (int)ValueAnimatorRepeatMode.Restart;
+            if (_repeatMode == normalized) return;
+            _repeatMode = normalized;
             ResetAnimation();
         }
     }
@@ -238,7 +311,15 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public float Intensity
     {
         get => _intensity;
-        set { _intensity = ClampUnit(value, 0.3f); UpdateShader(); InvalidateSelf(); }
+        set
+        {
+            float normalized = ShimmerMath.ClampUnit(value, 0.3f);
+            if (_intensity == normalized) return;
+            _intensity = normalized;
+            UpdateShader();
+            OnAppearanceChanged();
+            InvalidateSelf();
+        }
     }
 
     /// <summary>
@@ -247,7 +328,15 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public float Dropoff
     {
         get => _dropoff;
-        set { _dropoff = ClampUnit(value, 0.5f); UpdateShader(); InvalidateSelf(); }
+        set
+        {
+            float normalized = ShimmerMath.ClampUnit(value, 0.5f);
+            if (_dropoff == normalized) return;
+            _dropoff = normalized;
+            UpdateShader();
+            OnAppearanceChanged();
+            InvalidateSelf();
+        }
     }
 
     /// <summary>
@@ -258,7 +347,10 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         get => _direction;
         set
         {
-            _direction = Enum.IsDefined(value) ? value : ShimmerDirection.LeftToRight;
+            var normalized = Enum.IsDefined(value) ? value : ShimmerDirection.LeftToRight;
+            if (_direction == normalized) return;
+            _direction = normalized;
+            OnAppearanceChanged();
             InvalidateSelf();
         }
     }
@@ -268,18 +360,15 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     /// and <see cref="ShimmerDirection.EndToStart"/> resolved against the layout direction the
     /// hosting view pushed through <c>Drawable.SetLayoutDirection</c>.
     /// </summary>
-    public ShimmerDirection ResolvedDirection => _direction switch
-    {
-        ShimmerDirection.StartToEnd => _isRtl ? ShimmerDirection.RightToLeft : ShimmerDirection.LeftToRight,
-        ShimmerDirection.EndToStart => _isRtl ? ShimmerDirection.LeftToRight : ShimmerDirection.RightToLeft,
-        _ => _direction
-    };
+    public ShimmerDirection ResolvedDirection =>
+        (ShimmerDirection)ShimmerMath.ResolveDirection((int)_direction, _isRtl);
 
     public override bool OnLayoutDirectionChanged(int layoutDirection)
     {
         bool isRtl = layoutDirection == (int)Android.Views.LayoutDirection.Rtl;
         if (isRtl == _isRtl) return false;
         _isRtl = isRtl;
+        OnAppearanceChanged();
         InvalidateSelf();
         return true;
     }
@@ -292,8 +381,30 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         get => _shape;
         set
         {
-            _shape = Enum.IsDefined(value) ? value : ShimmerShape.Linear;
+            var normalized = Enum.IsDefined(value) ? value : ShimmerShape.Linear;
+            if (_shape == normalized) return;
+            _shape = normalized;
             UpdateShader();
+            OnAppearanceChanged();
+            InvalidateSelf();
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the visual animation style (<see cref="ShimmerStyle.Sweep"/>,
+    /// <see cref="ShimmerStyle.Pulse"/>, or <see cref="ShimmerStyle.Wave"/>).
+    /// When <see cref="ReduceMotion"/> is true, the drawable always renders as a static pulse.
+    /// Draw-time only — does not rebuild the shader.
+    /// </summary>
+    public ShimmerStyle Style
+    {
+        get => _style;
+        set
+        {
+            var normalized = Enum.IsDefined(value) ? value : ShimmerStyle.Sweep;
+            if (_style == normalized) return;
+            _style = normalized;
+            OnAppearanceChanged();
             InvalidateSelf();
         }
     }
@@ -305,7 +416,14 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public bool UseMask
     {
         get => _useMask;
-        set { _useMask = value; UpdateShader(); InvalidateSelf(); }
+        set
+        {
+            if (_useMask == value) return;
+            _useMask = value;
+            UpdateShader();
+            OnAppearanceChanged();
+            InvalidateSelf();
+        }
     }
 
     /// <summary>
@@ -317,7 +435,28 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public bool MaskUsesBaseColor
     {
         get => _maskUsesBaseColor;
-        set { _maskUsesBaseColor = value; UpdateShader(); InvalidateSelf(); }
+        set
+        {
+            if (_maskUsesBaseColor == value) return;
+            _maskUsesBaseColor = value;
+            UpdateShader();
+            OnAppearanceChanged();
+            InvalidateSelf();
+        }
+    }
+
+    /// <summary>
+    /// Updates both masking flags in a single shader rebuild (avoids building a throwaway shader
+    /// when presets or AutoSkeleton enable both <see cref="UseMask"/> and <see cref="MaskUsesBaseColor"/>).
+    /// </summary>
+    internal void SetMaskOptions(bool useMask, bool maskUsesBaseColor)
+    {
+        if (_useMask == useMask && _maskUsesBaseColor == maskUsesBaseColor) return;
+        _useMask = useMask;
+        _maskUsesBaseColor = maskUsesBaseColor;
+        UpdateShader();
+        OnAppearanceChanged();
+        InvalidateSelf();
     }
 
     /// <summary>
@@ -329,7 +468,13 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public bool ReduceMotion
     {
         get => _reduceMotion;
-        set { _reduceMotion = value; InvalidateSelf(); }
+        set
+        {
+            if (_reduceMotion == value) return;
+            _reduceMotion = value;
+            OnAppearanceChanged();
+            InvalidateSelf();
+        }
     }
 
     /// <summary>
@@ -338,12 +483,18 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public IInterpolator Interpolator
     {
         get => field;
-        set { field = value ?? throw new ArgumentNullException(nameof(value)); ResetAnimation(); }
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            ResetAnimation();
+        }
     } = SharedLinearInterpolator;
 
     // Interpolators are stateless, so every drawable can share one instead of each allocating its
     // own Java object (a list of placeholders used to create one per row).
-    private static readonly LinearInterpolator SharedLinearInterpolator = new();
+    internal static readonly LinearInterpolator SharedLinearInterpolator = new();
 
     /// <summary>
     /// Gets or sets whether the shimmer is in a loading state.
@@ -358,6 +509,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
                 field = value;
                 if (field && AutoStart) Start();
                 else Stop();
+                if (!_disposed) InvalidateSelf();
                 LoadingStateChanged?.Invoke(this, EventArgs.Empty);
             }
         }
@@ -375,16 +527,43 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     /// </summary>
     public bool IsUsingSharedShader => _usingSharedShader;
 
-    internal void SetSharedShader(Shader shader)
+    internal void SetSharedShader(Shader shader, bool matrixManagedExternally = false)
     {
-        if (_usingSharedShader && ReferenceEquals(_sharedShader, shader)) return;
+        if (_disposed) return;
+
+        if (_usingSharedShader && ReferenceEquals(_sharedShader, shader))
+        {
+            _sharedMatrixApplied = matrixManagedExternally;
+            return;
+        }
 
         _shader?.Dispose();
         _shader = null;
         _sharedShader = shader;
         _usingSharedShader = true;
+        _sharedMatrixApplied = matrixManagedExternally;
         _shimmerPaint.SetShader(shader);
         InvalidateSelf();
+    }
+
+    internal void SetSharedMatrixApplied(bool applied) => _sharedMatrixApplied = applied;
+
+    /// <summary>
+    /// Detaches from a group-owned shared shader without building a replacement shader. Used by
+    /// <see cref="Shimmer.NET.Widgets.ShimmerGroup"/> before disposing an old shared shader or
+    /// during teardown so children don't allocate throwaway Skia gradients.
+    /// </summary>
+    internal void DetachSharedShader()
+    {
+        if (!_usingSharedShader) return;
+
+        _usingSharedShader = false;
+        _sharedMatrixApplied = false;
+        _sharedShader = null;
+        if (!_disposed)
+        {
+            _shimmerPaint.SetShader(null);
+        }
     }
 
     internal void ClearSharedShader()
@@ -392,7 +571,10 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         if (!_usingSharedShader) return;
 
         _usingSharedShader = false;
+        _sharedMatrixApplied = false;
         _sharedShader = null;
+        if (_disposed) return;
+
         UpdateShader();
         InvalidateSelf();
     }
@@ -403,12 +585,8 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     {
         int baseArgb = useMask && !maskUsesBaseColor ? Color.Transparent.ToArgb() : baseColor.ToArgb();
         int[] colors = [baseArgb, highlightColor.ToArgb(), baseArgb];
-        float[] positions =
-        [
-            Math.Max((1f - intensity - dropoff) / 2f, 0f),
-            0.5f,
-            Math.Min((1f + intensity + dropoff) / 2f, 1f)
-        ];
+        var (start, center, end) = ShimmerMath.GradientStops(intensity, dropoff);
+        float[] positions = [start, center, end];
 
         return shape == ShimmerShape.Linear
             ? new LinearGradient(0, 0, width, 0, colors, positions, Shader.TileMode.Clamp!)
@@ -435,35 +613,37 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     /// Used by <see cref="Shimmer.NET.Widgets.ShimmerFrameLayout"/> when applying XML attributes,
     /// so inflating a shimmer view doesn't tear down and recreate its ValueAnimator once per attribute
     /// (which matters when many shimmer placeholders are inflated at once, e.g. in a RecyclerView).
-    /// Null color/direction/shape values leave the corresponding field unchanged.
+    /// Null color/direction/shape/style values leave the corresponding field unchanged.
     /// </summary>
     internal void ApplyInitialAttributes(
         Color? baseColor, Color? highlightColor,
         float angle, long duration, long repeatDelay, int repeatCount, ValueAnimatorRepeatMode repeatMode,
         float intensity, float dropoff,
-        ShimmerDirection? direction, ShimmerShape? shape,
+        ShimmerDirection? direction, ShimmerShape? shape, ShimmerStyle? style,
         bool useMask, bool maskUsesBaseColor, bool isLoading, bool autoStart, bool reduceMotion)
     {
         if (baseColor.HasValue) _baseColor = baseColor.Value;
         if (highlightColor.HasValue) _highlightColor = highlightColor.Value;
-        _angle = angle;
-        _duration = Math.Max(1L, duration);
-        _repeatDelay = Math.Max(0L, repeatDelay);
-        _repeatCount = Math.Max(ValueAnimator.Infinite, repeatCount);
+        _angle = ShimmerMath.NormalizeAngle(angle, 20f);
+        _duration = ShimmerMath.NormalizeDuration(duration);
+        _repeatDelay = ShimmerMath.NormalizeRepeatDelay(repeatDelay);
+        _repeatCount = ShimmerMath.NormalizeRepeatCount(repeatCount);
         _repeatMode = repeatMode == ValueAnimatorRepeatMode.Reverse
             ? (int)ValueAnimatorRepeatMode.Reverse
             : (int)ValueAnimatorRepeatMode.Restart;
-        _intensity = ClampUnit(intensity, 0.3f);
-        _dropoff = ClampUnit(dropoff, 0.5f);
+        _intensity = ShimmerMath.ClampUnit(intensity, 0.3f);
+        _dropoff = ShimmerMath.ClampUnit(dropoff, 0.5f);
         if (direction.HasValue) _direction = Enum.IsDefined(direction.Value) ? direction.Value : ShimmerDirection.LeftToRight;
         if (shape.HasValue) _shape = Enum.IsDefined(shape.Value) ? shape.Value : ShimmerShape.Linear;
+        if (style.HasValue) _style = Enum.IsDefined(style.Value) ? style.Value : ShimmerStyle.Sweep;
         _useMask = useMask;
         _maskUsesBaseColor = maskUsesBaseColor;
         _autoStart = autoStart;
         _reduceMotion = reduceMotion;
+        _animatedRange = ShimmerMath.ComputeAnimatedRange(_duration, _repeatDelay);
 
         UpdateShader();
-        ResetAnimation();
+        ResetAnimation(createIfMissing: false);
         InvalidateSelf();
 
         if (isLoading) IsLoading = true;
@@ -471,16 +651,18 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
     public void Start()
     {
-        if (IsExternallyDriven || !HostVisible) return;
+        if (_disposed || IsExternallyDriven || !HostVisible) return;
 
-        // Ensure animator exists even if Start is called before bounds/ResetAnimation runs
+        // Lazily create the animator on first Start() so externally-driven or idle drawables
+        // never allocate a native ValueAnimator peer.
         if (_valueAnimator == null)
         {
-            ResetAnimation();
+            ResetAnimation(createIfMissing: true);
         }
 
         if (_valueAnimator != null && !_valueAnimator.IsStarted)
         {
+            _isReversedIteration = false;
             _valueAnimator.Start();
             _animatorRunning = true;
         }
@@ -489,55 +671,81 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public void Stop()
     {
         _animatorRunning = false;
-        if (_valueAnimator != null && _valueAnimator.IsStarted)
+        _isReversedIteration = false;
+        if (!_disposed && _valueAnimator != null && _valueAnimator.IsStarted)
         {
             _valueAnimator.Cancel();
         }
     }
 
-    public bool IsStarted => _valueAnimator?.IsStarted ?? false;
+    public bool IsStarted => !_disposed && (_valueAnimator?.IsStarted ?? false);
 
-    private void ResetAnimation()
+    private void ResetAnimation(bool createIfMissing = false)
     {
+        if (_disposed) return;
+
+        float totalValue = ShimmerMath.ComputeAnimatedRange(_duration, _repeatDelay);
+        _animatedRange = totalValue;
+
+        if (_valueAnimator == null && !createIfMissing)
+        {
+            return;
+        }
+
         bool wasStarted = IsStarted;
         _animatorRunning = false;
-        _valueAnimator?.Cancel();
-        _valueAnimator?.RemoveAllUpdateListeners();
-        _valueAnimator?.Dispose();
+        _isReversedIteration = false;
 
-        // Handle repeat delay by extending the animator range beyond [0..1]
-        // The Draw method will clamp values > 1 to provide a "waiting" effect.
-        float totalValue = 1f + (float)_repeatDelay / Math.Max(_duration, 1);
-        _animatedRange = totalValue;
+        if (_valueAnimator != null)
+        {
+            _valueAnimator.RemoveAllUpdateListeners();
+            _valueAnimator.RemoveAllListeners();
+            _valueAnimator.Cancel();
+            _valueAnimator.Dispose();
+            _valueAnimator = null;
+        }
+
         _valueAnimator = ValueAnimator.OfFloat(0f, totalValue);
-
         _valueAnimator!.SetDuration(_duration + _repeatDelay);
         _valueAnimator.RepeatCount = _repeatCount;
         _valueAnimator.RepeatMode = (ValueAnimatorRepeatMode)_repeatMode;
         _valueAnimator.SetInterpolator(Interpolator);
         _valueAnimator.AddUpdateListener(this);
+        _animatorListener ??= new DrawableAnimatorListener(this);
+        _valueAnimator.AddListener(_animatorListener);
 
         // Preserve the actual running state. In particular, changing a timing property while
         // a drawable is paused or detached must not silently restart its animator.
-        if (wasStarted)
+        if (wasStarted && !IsExternallyDriven && HostVisible)
         {
             _valueAnimator.Start();
             _animatorRunning = true;
         }
     }
 
-    private static float ClampUnit(float value, float fallback)
-        => float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : fallback;
+    private void OnAppearanceChanged()
+    {
+        if (!_disposed) AppearanceChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private void UpdateShader()
     {
+        if (_disposed) return;
+
         // Any shader-affecting change (or a bounds change) takes this drawable back to its own
         // shader; the owning group re-shares it if the sizes/appearance still match.
         _usingSharedShader = false;
+        _sharedMatrixApplied = false;
         _sharedShader = null;
 
         Rect bounds = Bounds;
-        if (bounds.IsEmpty) return;
+        if (bounds.IsEmpty)
+        {
+            _shimmerPaint.SetShader(null);
+            _shader?.Dispose();
+            _shader = null;
+            return;
+        }
 
         float width = bounds.Width();
         float height = bounds.Height();
@@ -550,9 +758,10 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         _gradientColors[1] = highlightColor;
         _gradientColors[2] = baseColor;
 
-        _gradientPositions[0] = Math.Max((1f - _intensity - _dropoff) / 2f, 0f);
-        _gradientPositions[1] = 0.5f;
-        _gradientPositions[2] = Math.Min((1f + _intensity + _dropoff) / 2f, 1f);
+        var (start, center, end) = ShimmerMath.GradientStops(_intensity, _dropoff);
+        _gradientPositions[0] = start;
+        _gradientPositions[1] = center;
+        _gradientPositions[2] = end;
 
         Shader? oldShader = _shader;
 
@@ -580,6 +789,8 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     protected override void OnBoundsChange(Rect bounds)
     {
         base.OnBoundsChange(bounds);
+        if (_disposed) return;
+
         _drawRect.Set(bounds);
         float width = bounds.Width();
         float height = bounds.Height();
@@ -594,15 +805,14 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         if (sizeChanged || (_shader == null && !_usingSharedShader))
         {
             UpdateShader();
-        }
-        if (_valueAnimator == null)
-        {
-            ResetAnimation();
+            if (sizeChanged) OnAppearanceChanged();
         }
     }
 
     public override void Draw(Canvas canvas)
     {
+        if (_disposed) return;
+
         var activeShader = _usingSharedShader ? _sharedShader : _shader;
         if (activeShader == null || _width <= 0 || _height <= 0) return;
 
@@ -611,62 +821,73 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         if (!IsExternallyDriven && _animatorRunning && _valueAnimator != null)
         {
             // AnimatedFraction * range equals AnimatedValue for a 0..range float animator, without
-            // boxing a Java.Lang.Float on every frame.
-            rawOffset = _valueAnimator.AnimatedFraction * _animatedRange;
+            // boxing a Java.Lang.Float on every frame, while preserving symmetric repeat delays in
+            // Reverse repeat mode.
+            rawOffset = ShimmerMath.ComputeEffectiveProgress(
+                _valueAnimator.AnimatedFraction,
+                _animatedRange,
+                _repeatMode == (int)ValueAnimatorRepeatMode.Reverse,
+                _isReversedIteration);
         }
 
-        // If rawOffset > 1, we are in the "repeat delay" phase
-        if (rawOffset > 1f) return;
+        // If rawOffset > 1, we are in the "repeat delay" phase.
+        if (rawOffset > 1f)
+        {
+            if (!_useMask) return;
+
+            // In mask mode, ShimmerCompositing already rendered the raw content into a SaveLayer
+            // and expects a SrcIn pass; returning early would flash the unmasked raw content for
+            // the whole delay. Fill with base color (skeleton) or transparent instead.
+            _shimmerPaint.SetShader(null);
+            _shimmerPaint.Color = _maskUsesBaseColor ? _baseColor : Color.Transparent;
+            _lastPaintAlpha = -1;
+            SetPaintAlpha(_maskUsesBaseColor ? _externalAlpha : 0);
+            canvas.DrawRect(_drawRect, _shimmerPaint);
+            _shimmerPaint.SetShader(activeShader);
+            return;
+        }
 
         float width = _width;
         float height = _height;
 
-        if (_reduceMotion)
+        ShimmerStyle effectiveStyle = _reduceMotion ? ShimmerStyle.Pulse : _style;
+        if (effectiveStyle != ShimmerStyle.Sweep)
         {
-            // Static pulse: keep the gradient centered (no sweep translation) and instead fade
-            // the whole paint's alpha in and out via a triangle wave over the same progress
-            // value, so the loading state stays legible without moving content on screen.
-            float wave = 1f - Math.Abs(rawOffset * 2f - 1f);
-            SetPaintAlpha((int)(_externalAlpha * (0.35f + 0.65f * wave)));
+            // Static pulse / smooth wave: keep the gradient centered (no sweep translation) and
+            // modulate the paint's alpha so the loading state breathes smoothly in place.
+            int alpha = effectiveStyle == ShimmerStyle.Wave
+                ? ShimmerMath.ComputeWaveAlpha(rawOffset, _externalAlpha)
+                : ShimmerMath.ComputePulseAlpha(rawOffset, _externalAlpha);
+            SetPaintAlpha(alpha);
 
-            _shaderMatrix.SetTranslate(_left, _top);
-            activeShader.SetLocalMatrix(_shaderMatrix);
+            if (!(_usingSharedShader && _sharedMatrixApplied && _left == 0f && _top == 0f))
+            {
+                _shaderMatrix.SetTranslate(_left, _top);
+                activeShader.SetLocalMatrix(_shaderMatrix);
+            }
             canvas.DrawRect(_drawRect, _shimmerPaint);
             return;
         }
 
         SetPaintAlpha(_externalAlpha);
 
-        float dx = 0, dy = 0;
+        if (!(_usingSharedShader && _sharedMatrixApplied && _left == 0f && _top == 0f))
+        {
+            var (dx, dy) = ShimmerMath.ComputeSweepOffset(rawOffset, width, height, (int)ResolvedDirection);
 
-        switch (ResolvedDirection)
-        {
-            case ShimmerDirection.LeftToRight:
-                dx = width * (rawOffset * 2f - 1f);
-                break;
-            case ShimmerDirection.RightToLeft:
-                dx = width * (1f - rawOffset * 2f);
-                break;
-            case ShimmerDirection.TopToBottom:
-                dy = height * (rawOffset * 2f - 1f);
-                break;
-            case ShimmerDirection.BottomToTop:
-                dy = height * (1f - rawOffset * 2f);
-                break;
+            // SetRotate/SetTranslate overwrite the whole matrix, so no Reset() is needed: one JNI
+            // call fewer per frame for every visible shimmer.
+            if (_shape == ShimmerShape.Linear)
+            {
+                _shaderMatrix.SetRotate(_angle, width / 2f, height / 2f);
+                _shaderMatrix.PostTranslate(dx + _left, dy + _top);
+            }
+            else
+            {
+                _shaderMatrix.SetTranslate(dx + _left, dy + _top);
+            }
+            activeShader.SetLocalMatrix(_shaderMatrix);
         }
-
-        // SetRotate/SetTranslate overwrite the whole matrix, so no Reset() is needed: one JNI
-        // call fewer per frame for every visible shimmer.
-        if (_shape == ShimmerShape.Linear)
-        {
-            _shaderMatrix.SetRotate(_angle, width / 2f, height / 2f);
-            _shaderMatrix.PostTranslate(dx + _left, dy + _top);
-        }
-        else
-        {
-            _shaderMatrix.SetTranslate(dx + _left, dy + _top);
-        }
-        activeShader.SetLocalMatrix(_shaderMatrix);
 
         canvas.DrawRect(_drawRect, _shimmerPaint);
     }
@@ -680,15 +901,21 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
     public override void SetAlpha(int alpha)
     {
-        _externalAlpha = Math.Clamp(alpha, 0, 255);
-        SetPaintAlpha(_externalAlpha);
-        InvalidateSelf();
+        int clamped = ShimmerMath.ClampAlpha(alpha);
+        if (_externalAlpha == clamped && _lastPaintAlpha == clamped) return;
+        _externalAlpha = clamped;
+        if (!_disposed)
+        {
+            SetPaintAlpha(_externalAlpha);
+            InvalidateSelf();
+        }
     }
 
     public override int Alpha => _externalAlpha;
 
     public override void SetColorFilter(ColorFilter? colorFilter)
     {
+        if (_disposed) return;
         _shimmerPaint.SetColorFilter(colorFilter);
         InvalidateSelf();
     }
@@ -697,21 +924,82 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
     public void OnAnimationUpdate(ValueAnimator animation)
     {
-        InvalidateSelf();
+        if (!_disposed) InvalidateSelf();
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !_disposed)
         {
-            Stop();
-            _valueAnimator?.RemoveUpdateListener(this);
-            _valueAnimator?.Dispose();
+            _disposed = true;
+            _animatorRunning = false;
+            _isReversedIteration = false;
+            LoadingStateChanged = null;
+            AppearanceChanged = null;
+
+            if (_valueAnimator != null)
+            {
+                _valueAnimator.RemoveAllUpdateListeners();
+                _valueAnimator.RemoveAllListeners();
+                if (_valueAnimator.IsStarted) _valueAnimator.Cancel();
+                _valueAnimator.Dispose();
+                _valueAnimator = null;
+            }
+
+            _animatorListener?.Dispose();
+            _animatorListener = null;
+
+            _usingSharedShader = false;
+            _sharedMatrixApplied = false;
+            _sharedShader = null;
+
+            _shimmerPaint.SetShader(null);
             _shader?.Dispose();
+            _shader = null;
             _shimmerPaint.Dispose();
             _shaderMatrix.Dispose();
             _drawRect.Dispose();
         }
         base.Dispose(disposing);
+    }
+
+    private sealed class DrawableAnimatorListener : AnimatorListenerAdapter
+    {
+        private readonly WeakReference<ShimmerDrawable>? _owner;
+
+        public DrawableAnimatorListener(ShimmerDrawable owner)
+        {
+            _owner = new WeakReference<ShimmerDrawable>(owner);
+        }
+
+        private DrawableAnimatorListener(IntPtr javaReference, JniHandleOwnership transfer) : base(javaReference, transfer)
+        {
+        }
+
+        public override void OnAnimationStart(Animator? animation)
+        {
+            if (_owner != null && _owner.TryGetTarget(out var owner) && !owner._disposed)
+            {
+                owner._isReversedIteration = false;
+            }
+        }
+
+        public override void OnAnimationRepeat(Animator? animation)
+        {
+            if (_owner != null && _owner.TryGetTarget(out var owner) && !owner._disposed
+                && owner._repeatMode == (int)ValueAnimatorRepeatMode.Reverse)
+            {
+                owner._isReversedIteration = !owner._isReversedIteration;
+            }
+        }
+
+        public override void OnAnimationEnd(Animator? animation)
+        {
+            if (_owner != null && _owner.TryGetTarget(out var owner) && !owner._disposed)
+            {
+                owner._animatorRunning = false;
+                owner._isReversedIteration = false;
+            }
+        }
     }
 }

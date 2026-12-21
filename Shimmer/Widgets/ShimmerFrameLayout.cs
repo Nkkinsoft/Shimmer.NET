@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Android.Animation;
 using Android.Content;
 using Android.Graphics;
@@ -5,6 +6,7 @@ using Android.Graphics.Drawables;
 using Android.Runtime;
 using Android.Util;
 using Android.Views;
+using AndroidX.RecyclerView.Widget;
 using Shimmer.NET.Drawables;
 using Shimmer.NET.Helpers;
 using ColorStateList = Android.Content.Res.ColorStateList;
@@ -19,21 +21,54 @@ public enum ShimmerState
 }
 
 /// <summary>
+/// Configuration options for <see cref="ShimmerFrameLayout.AutoSkeleton(ShimmerSkeletonOptions)"/>.
+/// </summary>
+public sealed class ShimmerSkeletonOptions
+{
+    /// <summary>Corner radius in dp applied to generated rectangular skeleton placeholders. Defaults to 6dp.</summary>
+    public float CornerRadiusDp { get; set; } = 6f;
+
+    /// <summary>Optional explicit placeholder color. When null, uses the theme-aware placeholder color.</summary>
+    public Color? PlaceholderColor { get; set; }
+
+    /// <summary>When true, square <see cref="ImageView"/> descendants receive circular (oval) skeleton placeholders.</summary>
+    public bool CircleForSquareImages { get; set; }
+
+    /// <summary>
+    /// When true, multi-line <see cref="TextView"/> descendants render stacked rounded lines with a
+    /// shorter final line instead of a single solid block.
+    /// </summary>
+    public bool MultiLineTextPlaceholders { get; set; }
+
+    /// <summary>Relative width (0.1 to 1.0) of the final line when <see cref="MultiLineTextPlaceholders"/> is enabled.</summary>
+    public float LastLineWidthFraction { get; set; } = 0.6f;
+}
+
+/// <summary>
 /// A FrameLayout that automatically applies a ShimmerDrawable to its content.
 /// Provides XML attribute support and a bindable IsLoading property.
 /// </summary>
 [Register("shimmer.net.widgets.ShimmerFrameLayout")]
-public class ShimmerFrameLayout : FrameLayout
+public class ShimmerFrameLayout : FrameLayout, IShimmerHost
 {
+    private static readonly ShimmerSkeletonOptions DefaultSkeletonOptions = new();
+    private static readonly ConditionalWeakTable<View, object> AutoSkeletonSkipViews = new();
+    private static readonly object SkipSentinel = new();
+
     private readonly ShimmerDrawable _shimmerDrawable = new ShimmerDrawable();
     private ShimmerState _state = ShimmerState.Content;
     private View? _errorView;
     private readonly Dictionary<View, ViewStates> _contentVisibilities = new();
+    private bool _disposed;
 
     /// <summary>
     /// Gets the underlying ShimmerDrawable.
     /// </summary>
     public ShimmerDrawable ShimmerDrawable => _shimmerDrawable;
+
+    int IShimmerHost.HostWidth => Width;
+    int IShimmerHost.HostHeight => Height;
+    bool IShimmerHost.IsHostDisposed => _disposed;
 
     /// <summary>
     /// Gets or sets the current state of the shimmer layout.
@@ -60,6 +95,53 @@ public class ShimmerFrameLayout : FrameLayout
     private bool _ownsErrorView;
 
     /// <summary>
+    /// Marks or unmarks a descendant <see cref="View"/> to be ignored by <see cref="AutoSkeleton()"/>
+    /// (along with its subtree if it is a <see cref="ViewGroup"/>).
+    /// </summary>
+    public static void SetAutoSkeletonSkip(View view, bool skip)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        if (skip) AutoSkeletonSkipViews.AddOrUpdate(view, SkipSentinel);
+        else AutoSkeletonSkipViews.Remove(view);
+    }
+
+    /// <summary>
+    /// Returns whether <paramref name="view"/> is marked to be skipped by <see cref="AutoSkeleton()"/>.
+    /// </summary>
+    public static bool IsAutoSkeletonSkipped(View view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        return AutoSkeletonSkipViews.TryGetValue(view, out _);
+    }
+
+    /// <summary>
+    /// Applies a curated <see cref="ShimmerPalette"/> adapted to the current light or dark theme.
+    /// </summary>
+    public void ApplyPalette(ShimmerPalette palette)
+    {
+        var context = Context;
+        if (context == null || _disposed) return;
+        _shimmerDrawable.ApplyPalette(palette, ShimmerTheme.IsDarkMode(context));
+    }
+
+    /// <summary>
+    /// Applies Material 3 surface container colors (<c>colorSurfaceContainer</c> /
+    /// <c>colorSurfaceContainerHighest</c>) from the host theme if available.
+    /// Returns <see langword="true"/> when Material 3 tokens were resolved and applied.
+    /// </summary>
+    public bool ApplyMaterial3Colors()
+    {
+        var context = Context;
+        if (context == null || _disposed) return false;
+        if (!ShimmerTheme.TryResolveMaterial3Colors(context, out var baseColor, out var highlightColor))
+            return false;
+
+        _shimmerDrawable.BaseColor = baseColor;
+        _shimmerDrawable.HighlightColor = highlightColor;
+        return true;
+    }
+
+    /// <summary>
     /// Injects an Error View into the container.
     /// When State is set to Error, the normal content is hidden, and this view smoothly fades in.
     /// </summary>
@@ -71,11 +153,20 @@ public class ShimmerFrameLayout : FrameLayout
 
     private void SetErrorViewCore(View errorView, bool ownsView)
     {
+        if (_disposed) return;
+
         if (_errorView != null)
         {
+            _errorView.Animate()?.Cancel();
             RemoveView(_errorView);
-            if (_ownsErrorView) _errorView.Dispose();
+            if (_ownsErrorView) DisposeOwnedErrorView(_errorView);
         }
+
+        if (errorView.Parent is ViewGroup existingParent)
+        {
+            existingParent.RemoveView(errorView);
+        }
+
         _ownsErrorView = ownsView;
         _errorView = errorView;
         _errorView.Visibility = _state == ShimmerState.Error ? ViewStates.Visible : ViewStates.Gone;
@@ -83,14 +174,35 @@ public class ShimmerFrameLayout : FrameLayout
         AddView(_errorView, new LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent, GravityFlags.Center));
     }
 
+    private static void DisposeOwnedErrorView(View view)
+    {
+        if (view is ViewGroup group)
+        {
+            for (int i = group.ChildCount - 1; i >= 0; i--)
+            {
+                var child = group.GetChildAt(i);
+                group.RemoveViewAt(i);
+                if (child != null) DisposeOwnedErrorView(child);
+            }
+        }
+        view.Dispose();
+    }
+
     /// <summary>
     /// Generates a professional Error View with a message and a retry button,
     /// then transitions the layout into the Error state.
     /// </summary>
     public void ShowError(string message, string retryText = "Retry", Action? onRetry = null)
+        => ShowError(message, retryText, Android.Resource.Drawable.IcDialogAlert, onRetry);
+
+    /// <summary>
+    /// Generates a professional Error View with a custom icon resource, message, and optional retry
+    /// button, then transitions the layout into the Error state.
+    /// </summary>
+    public void ShowError(string message, string retryText, int iconResId, Action? onRetry = null)
     {
         var context = Context;
-        if (context == null) return;
+        if (context == null || _disposed) return;
 
         var errorLayout = new LinearLayout(context)
         {
@@ -102,14 +214,17 @@ public class ShimmerFrameLayout : FrameLayout
         errorLayout.SetPadding(pad, pad, pad, pad);
 
         var contentColor = ShimmerTheme.GetErrorContentColor(context);
-        int iconSize = ShimmerTheme.Dp(context, 48);
-        var icon = new ImageView(context)
+        if (iconResId != 0)
         {
-            LayoutParameters = new LinearLayout.LayoutParams(iconSize, iconSize) { BottomMargin = ShimmerTheme.Dp(context, 8) }
-        };
-        // Using a standard built-in android icon, tinted to match the theme
-        icon.SetImageResource(Android.Resource.Drawable.IcDialogAlert);
-        icon.SetColorFilter(contentColor);
+            int iconSize = ShimmerTheme.Dp(context, 48);
+            var icon = new ImageView(context)
+            {
+                LayoutParameters = new LinearLayout.LayoutParams(iconSize, iconSize) { BottomMargin = ShimmerTheme.Dp(context, 8) }
+            };
+            icon.SetImageResource(iconResId);
+            icon.SetColorFilter(contentColor);
+            errorLayout.AddView(icon);
+        }
 
         var textView = new TextView(context)
         {
@@ -119,8 +234,6 @@ public class ShimmerFrameLayout : FrameLayout
         };
         textView.SetTextColor(contentColor);
         textView.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { BottomMargin = ShimmerTheme.Dp(context, 12) };
-
-        errorLayout.AddView(icon);
         errorLayout.AddView(textView);
 
         if (onRetry != null)
@@ -153,19 +266,14 @@ public class ShimmerFrameLayout : FrameLayout
     public void SetState(ShimmerState state, bool animate = true)
     {
         if (!Enum.IsDefined(state)) throw new ArgumentOutOfRangeException(nameof(state));
-        if (_state == state) return;
+        if (_disposed || _state == state) return;
         var previousState = _state;
         _state = state;
 
         if (previousState == ShimmerState.Error && state != ShimmerState.Error)
         {
+            _errorView?.Animate()?.Cancel();
             RestoreContentVisibility();
-        }
-
-        if (_autoSkeletonEnabled)
-        {
-            if (previousState == ShimmerState.Loading) ExitAutoSkeleton();
-            if (state == ShimmerState.Loading) EnterAutoSkeleton();
         }
 
         long duration = animate ? 300L : 0L;
@@ -174,29 +282,23 @@ public class ShimmerFrameLayout : FrameLayout
         // Listeners are removed *before* Cancel(): cancelling fires OnAnimationEnd, and for an
         // interrupted fade-to-content that would run its "IsLoading = false" callback and make a
         // quick Content -> Loading flip stop and restart the sweep.
-        _stateAnimator?.RemoveAllUpdateListeners();
-        _stateAnimator?.RemoveAllListeners();
-        _stateAnimator?.Cancel();
-        _stateAnimator?.Dispose();
-        _stateListener?.Dispose();
-        _stateListener = null;
-        // Null it so a transition that doesn't create a new animator (animate: false) can't
-        // touch the disposed peer on the next SetState.
-        _stateAnimator = null;
+        ClearStateAnimator();
 
         switch (state)
         {
             case ShimmerState.Loading:
                 if (_errorView != null) _errorView.Visibility = ViewStates.Gone;
 
-                _shimmerDrawable.IsLoading = true;
-                if (animate)
+                if (_autoSkeletonEnabled && !_autoSkeletonActive)
                 {
-                    _stateListener = new StateAnimatorListener(val => _shimmerDrawable.SetAlpha(val));
-                    _stateAnimator = ValueAnimator.OfInt(_shimmerDrawable.Alpha, 255);
-                    _stateAnimator!.SetDuration(duration);
-                    _stateAnimator.AddUpdateListener(_stateListener);
-                    _stateAnimator.Start();
+                    EnterAutoSkeleton();
+                }
+
+                _shimmerDrawable.IsLoading = true;
+                int currentAlpha = _shimmerDrawable.Alpha;
+                if (animate && currentAlpha < 255)
+                {
+                    StartAlphaTransition(currentAlpha, 255, duration, onEnd: null);
                 }
                 else
                 {
@@ -207,32 +309,33 @@ public class ShimmerFrameLayout : FrameLayout
             case ShimmerState.Content:
                 if (_errorView != null) _errorView.Visibility = ViewStates.Gone;
 
-                if (animate)
+                int fromAlpha = _shimmerDrawable.Alpha;
+                if (animate && fromAlpha > 0 && _shimmerDrawable.IsLoading)
                 {
-                    _stateListener = new StateAnimatorListener(
-                        onUpdate: val => _shimmerDrawable.SetAlpha(val),
-                        onEnd: () => _shimmerDrawable.IsLoading = false
-                    );
-                    _stateAnimator = ValueAnimator.OfInt(_shimmerDrawable.Alpha, 0);
-                    _stateAnimator!.SetDuration(duration);
-                    _stateAnimator.AddUpdateListener(_stateListener);
-                    _stateAnimator.AddListener(_stateListener);
-                    _stateAnimator.Start();
+                    StartAlphaTransition(fromAlpha, 0, duration, onEnd: () =>
+                    {
+                        if (_disposed || _state != ShimmerState.Content) return;
+                        if (_autoSkeletonActive) ExitAutoSkeleton();
+                        _shimmerDrawable.IsLoading = false;
+                    });
                 }
                 else
                 {
+                    if (_autoSkeletonActive) ExitAutoSkeleton();
                     _shimmerDrawable.SetAlpha(0);
                     _shimmerDrawable.IsLoading = false;
                 }
                 break;
 
             case ShimmerState.Error:
+                if (_autoSkeletonActive) ExitAutoSkeleton();
                 _shimmerDrawable.IsLoading = false;
                 _shimmerDrawable.SetAlpha(0);
                 HideContent();
 
                 if (_errorView != null)
                 {
+                    _errorView.Animate()?.Cancel();
                     _errorView.Alpha = 0f;
                     _errorView.Visibility = ViewStates.Visible;
                     if (animate) _errorView.Animate()?.Alpha(1f)?.SetDuration(duration)?.Start();
@@ -243,10 +346,47 @@ public class ShimmerFrameLayout : FrameLayout
         Invalidate();
     }
 
+    private void StartAlphaTransition(int startAlpha, int endAlpha, long duration, Action? onEnd)
+    {
+        _stateListener = new StateAnimatorListener(
+            startAlpha,
+            endAlpha,
+            onUpdate: val => _shimmerDrawable.SetAlpha(val),
+            onEnd: onEnd);
+        _stateAnimator = ValueAnimator.OfFloat(0f, 1f);
+        _stateAnimator!.SetDuration(duration);
+        _stateAnimator.AddUpdateListener(_stateListener);
+        if (onEnd != null) _stateAnimator.AddListener(_stateListener);
+        _stateAnimator.Start();
+    }
+
+    private void ClearStateAnimator()
+    {
+        if (_stateAnimator != null)
+        {
+            _stateAnimator.RemoveAllUpdateListeners();
+            _stateAnimator.RemoveAllListeners();
+            _stateAnimator.Cancel();
+            _stateAnimator.Dispose();
+            _stateAnimator = null;
+        }
+
+        _stateListener?.Dispose();
+        _stateListener = null;
+    }
+
     private bool _autoSkeletonEnabled;
+    private bool _autoSkeletonActive;
+    private ShimmerSkeletonOptions _autoSkeletonOptions = DefaultSkeletonOptions;
     private readonly Dictionary<View, SkeletonBackup> _autoSkeletonBackups = new();
 
-    private readonly record struct SkeletonBackup(Drawable? Background, Drawable? Image, ColorStateList? TextColors, Drawable Placeholder);
+    private readonly record struct SkeletonBackup(
+        Drawable? Background,
+        Drawable? Image,
+        ColorStateList? TextColors,
+        ColorStateList? HintTextColors,
+        Drawable?[]? CompoundDrawables,
+        Drawable Placeholder);
 
     /// <summary>
     /// Turns this layout's real content into a skeleton while in the Loading state: every
@@ -256,11 +396,36 @@ public class ShimmerFrameLayout : FrameLayout
     /// fixed size or placeholder text so they don't collapse while empty. Nested Shimmer widgets
     /// are left alone. Can also be turned on from XML with <c>app:shimmer_auto_skeleton="true"</c>.
     /// </summary>
-    public void AutoSkeleton()
+    public void AutoSkeleton() => AutoSkeleton(DefaultSkeletonOptions);
+
+    /// <summary>
+    /// Turns this layout's real content into a skeleton while in the Loading state using custom
+    /// <paramref name="options"/> (corner radius, placeholder color, circular square images, and
+    /// multi-line text placeholders).
+    /// </summary>
+    public void AutoSkeleton(ShimmerSkeletonOptions options)
     {
-        if (_autoSkeletonEnabled) return;
+        ArgumentNullException.ThrowIfNull(options);
+        if (!float.IsFinite(options.CornerRadiusDp) || options.CornerRadiusDp < 0f)
+            throw new ArgumentOutOfRangeException(nameof(options));
+
+        bool optionsChanged = !ReferenceEquals(_autoSkeletonOptions, options);
+        _autoSkeletonOptions = options;
+        if (_autoSkeletonEnabled && !optionsChanged) return;
+
         _autoSkeletonEnabled = true;
-        if (_state == ShimmerState.Loading) EnterAutoSkeleton();
+        if (_state == ShimmerState.Loading)
+        {
+            if (_autoSkeletonActive)
+            {
+                RestoreAutoSkeleton();
+                ApplyAutoSkeleton(this);
+            }
+            else
+            {
+                EnterAutoSkeleton();
+            }
+        }
     }
 
     private bool _autoSkeletonPreviousMask;
@@ -272,18 +437,20 @@ public class ShimmerFrameLayout : FrameLayout
     // repainted in the shimmer colors and everything outside them stays untouched.
     private void EnterAutoSkeleton()
     {
+        if (_autoSkeletonActive) return;
+        _autoSkeletonActive = true;
         _autoSkeletonPreviousMask = _shimmerDrawable.UseMask;
         _autoSkeletonPreviousMaskBase = _shimmerDrawable.MaskUsesBaseColor;
-        _shimmerDrawable.MaskUsesBaseColor = true;
-        _shimmerDrawable.UseMask = true;
+        _shimmerDrawable.SetMaskOptions(useMask: true, maskUsesBaseColor: true);
         ApplyAutoSkeleton(this);
     }
 
     private void ExitAutoSkeleton()
     {
+        if (!_autoSkeletonActive) return;
+        _autoSkeletonActive = false;
         RestoreAutoSkeleton();
-        _shimmerDrawable.UseMask = _autoSkeletonPreviousMask;
-        _shimmerDrawable.MaskUsesBaseColor = _autoSkeletonPreviousMaskBase;
+        _shimmerDrawable.SetMaskOptions(_autoSkeletonPreviousMask, _autoSkeletonPreviousMaskBase);
     }
 
     private void ApplyAutoSkeleton(ViewGroup root)
@@ -291,53 +458,177 @@ public class ShimmerFrameLayout : FrameLayout
         var context = Context;
         if (context == null) return;
 
+        var options = _autoSkeletonOptions;
+        Color placeholderColor = options.PlaceholderColor ?? ShimmerTheme.GetPlaceholderColor(context);
+        float cornerRadiusPx = ShimmerTheme.Dp(context, options.CornerRadiusDp);
+        ApplyAutoSkeletonCore(root, placeholderColor, cornerRadiusPx, options);
+    }
+
+    private void ApplyAutoSkeletonCore(ViewGroup root, Color placeholderColor, float cornerRadiusPx, ShimmerSkeletonOptions options)
+    {
         for (int i = 0; i < root.ChildCount; i++)
         {
             var child = root.GetChildAt(i);
-            if (child == null || child == _errorView) continue;
-            if (child is ShimmerFrameLayout || child is ShimmerTextView || child is ShimmerImageView) continue;
+            if (child == null || child == _errorView || IsAutoSkeletonSkipped(child)) continue;
+            if (child is IShimmerHost || child is ShimmerGroup || child is RecyclerView) continue;
 
             if (child is TextView textView)
             {
                 if (_autoSkeletonBackups.ContainsKey(textView)) continue;
-                var placeholder = ShimmerTheme.CreateRoundedPlaceholder(context, 6f);
-                _autoSkeletonBackups[textView] = new SkeletonBackup(textView.Background, null, textView.TextColors, placeholder);
+
+                Drawable placeholder = CreateTextPlaceholder(textView, placeholderColor, cornerRadiusPx, options);
+                var compound = textView.GetCompoundDrawablesRelative();
+                bool hasCompound = compound != null && (compound[0] != null || compound[1] != null || compound[2] != null || compound[3] != null);
+
+                _autoSkeletonBackups[textView] = new SkeletonBackup(
+                    textView.Background,
+                    null,
+                    textView.TextColors,
+                    textView.HintTextColors,
+                    hasCompound ? compound : null,
+                    placeholder);
+
                 textView.Background = placeholder;
                 textView.SetTextColor(Color.Transparent);
+                textView.SetHintTextColor(Color.Transparent);
+                if (hasCompound)
+                {
+                    textView.SetCompoundDrawablesRelative(null, null, null, null);
+                }
             }
             else if (child is ImageView imageView)
             {
                 if (_autoSkeletonBackups.ContainsKey(imageView)) continue;
-                var placeholder = ShimmerTheme.CreateRoundedPlaceholder(context, 6f);
-                _autoSkeletonBackups[imageView] = new SkeletonBackup(imageView.Background, imageView.Drawable, null, placeholder);
+
+                Drawable placeholder = CreateImagePlaceholder(imageView, placeholderColor, cornerRadiusPx, options);
+                _autoSkeletonBackups[imageView] = new SkeletonBackup(
+                    imageView.Background,
+                    imageView.Drawable,
+                    null,
+                    null,
+                    null,
+                    placeholder);
+
                 imageView.Background = placeholder;
                 imageView.SetImageDrawable(null);
             }
             else if (child is ViewGroup group)
             {
-                ApplyAutoSkeleton(group);
+                ApplyAutoSkeletonCore(group, placeholderColor, cornerRadiusPx, options);
             }
         }
+    }
+
+    private static Drawable CreateTextPlaceholder(TextView textView, Color placeholderColor, float cornerRadiusPx, ShimmerSkeletonOptions options)
+    {
+        if (options.MultiLineTextPlaceholders)
+        {
+            int lines = InferTextLineCount(textView);
+            if (lines > 1)
+            {
+                return new MultiLineSkeletonDrawable(
+                    placeholderColor,
+                    lines,
+                    cornerRadiusPx,
+                    textView.TextSize,
+                    options.LastLineWidthFraction);
+            }
+        }
+
+        return ShimmerTheme.CreateRoundedPlaceholder(placeholderColor, cornerRadiusPx);
+    }
+
+    private static int InferTextLineCount(TextView textView)
+    {
+        if (textView.LineCount > 1) return Math.Min(textView.LineCount, 8);
+        if (textView.MinLines > 1) return Math.Min(textView.MinLines, 8);
+        int maxLines = textView.MaxLines;
+        if (maxLines > 1 && maxLines <= 8) return maxLines;
+        return 1;
+    }
+
+    private static GradientDrawable CreateImagePlaceholder(ImageView imageView, Color placeholderColor, float cornerRadiusPx, ShimmerSkeletonOptions options)
+    {
+        bool isCircle = false;
+        if (options.CircleForSquareImages)
+        {
+            if (imageView.Width > 0 && imageView.Width == imageView.Height)
+            {
+                isCircle = true;
+            }
+            else if (imageView.LayoutParameters is { Width: > 0, Height: > 0 } lp && lp.Width == lp.Height)
+            {
+                isCircle = true;
+            }
+        }
+
+        var drawable = new GradientDrawable();
+        drawable.SetShape(isCircle ? ShapeType.Oval : ShapeType.Rectangle);
+        drawable.SetColor(placeholderColor);
+        if (!isCircle && cornerRadiusPx > 0f)
+        {
+            drawable.SetCornerRadius(cornerRadiusPx);
+        }
+        return drawable;
     }
 
     private void RestoreAutoSkeleton()
     {
         foreach (var (view, backup) in _autoSkeletonBackups)
         {
+            RestoreAutoSkeletonView(view, backup);
+        }
+        _autoSkeletonBackups.Clear();
+    }
+
+    private static void RestoreAutoSkeletonView(View view, SkeletonBackup backup)
+    {
+        if (ReferenceEquals(view.Background, backup.Placeholder))
+        {
             view.Background = backup.Background;
-            // The placeholder was generated per view on entering Loading; release its native
-            // peer now instead of leaving one GradientDrawable per view per cycle to the GC.
-            backup.Placeholder.Dispose();
-            if (view is TextView textView && backup.TextColors != null)
+        }
+        // The placeholder was generated per view on entering Loading; release its native
+        // peer now instead of leaving one Drawable per view per cycle to the GC.
+        backup.Placeholder.Dispose();
+
+        if (view is TextView textView)
+        {
+            if (backup.TextColors != null && textView.CurrentTextColor == 0)
             {
                 textView.SetTextColor(backup.TextColors);
             }
-            else if (view is ImageView imageView)
+            if (backup.HintTextColors != null && textView.CurrentHintTextColor == 0)
+            {
+                textView.SetHintTextColor(backup.HintTextColors);
+            }
+            if (backup.CompoundDrawables is { Length: 4 } d)
+            {
+                textView.SetCompoundDrawablesRelative(d[0], d[1], d[2], d[3]);
+            }
+        }
+        else if (view is ImageView imageView)
+        {
+            if (imageView.Drawable == null)
             {
                 imageView.SetImageDrawable(backup.Image);
             }
         }
-        _autoSkeletonBackups.Clear();
+    }
+
+    private void ReleaseRemovedAutoSkeletonSubtree(View view)
+    {
+        if (_autoSkeletonBackups.Remove(view, out var backup))
+        {
+            RestoreAutoSkeletonView(view, backup);
+        }
+        if (view is ViewGroup group)
+        {
+            for (int i = 0; i < group.ChildCount; i++)
+            {
+                var child = group.GetChildAt(i);
+                if (child != null) ReleaseRemovedAutoSkeletonSubtree(child);
+            }
+        }
     }
 
     private void HideContent()
@@ -380,23 +671,40 @@ public class ShimmerFrameLayout : FrameLayout
     public override void OnViewRemoved(View? child)
     {
         base.OnViewRemoved(child);
-        if (child != null) _contentVisibilities.Remove(child);
+        if (child != null)
+        {
+            _contentVisibilities.Remove(child);
+            if (_autoSkeletonBackups.Count > 0)
+            {
+                ReleaseRemovedAutoSkeletonSubtree(child);
+            }
+        }
     }
 
-    private class StateAnimatorListener : AnimatorListenerAdapter, ValueAnimator.IAnimatorUpdateListener
+    private sealed class StateAnimatorListener : AnimatorListenerAdapter, ValueAnimator.IAnimatorUpdateListener
     {
+        private readonly int _startAlpha;
+        private readonly int _endAlpha;
         private readonly Action<int>? _onUpdate;
         private readonly Action? _onEnd;
 
-        public StateAnimatorListener(Action<int>? onUpdate = null, Action? onEnd = null)
+        public StateAnimatorListener(int startAlpha, int endAlpha, Action<int>? onUpdate = null, Action? onEnd = null)
         {
+            _startAlpha = startAlpha;
+            _endAlpha = endAlpha;
             _onUpdate = onUpdate;
             _onEnd = onEnd;
         }
 
+        private StateAnimatorListener(IntPtr javaReference, JniHandleOwnership transfer) : base(javaReference, transfer)
+        {
+        }
+
         public void OnAnimationUpdate(ValueAnimator animation)
         {
-            _onUpdate?.Invoke((int)animation.AnimatedValue!);
+            // Compute alpha directly from AnimatedFraction to avoid boxing Java.Lang.Integer every frame.
+            int alpha = _startAlpha + (int)MathF.Round((_endAlpha - _startAlpha) * animation.AnimatedFraction);
+            _onUpdate?.Invoke(ShimmerMath.ClampAlpha(alpha));
         }
 
         public override void OnAnimationEnd(Animator? animation)
@@ -407,17 +715,17 @@ public class ShimmerFrameLayout : FrameLayout
 
     public ShimmerFrameLayout(Context context) : base(context)
     {
-        Init(null);
+        Init(null, 0);
     }
 
     public ShimmerFrameLayout(Context context, IAttributeSet attrs) : base(context, attrs)
     {
-        Init(attrs);
+        Init(attrs, 0);
     }
 
     public ShimmerFrameLayout(Context context, IAttributeSet attrs, int defStyleAttr) : base(context, attrs, defStyleAttr)
     {
-        Init(attrs);
+        Init(attrs, defStyleAttr);
     }
 
     // Required so the .NET-for-Android runtime can activate a managed peer for an existing
@@ -435,26 +743,29 @@ public class ShimmerFrameLayout : FrameLayout
     // used to start the sweep unconditionally - so a placeholder hidden with Gone (but left in
     // the Loading state, as apps commonly do) kept a 60fps animator alive for nothing; with one
     // in every RecyclerView row that was a steady UI-thread drain.
-    private void SyncHostVisible() =>
+    private void SyncHostVisible()
+    {
+        if (_disposed) return;
         _shimmerDrawable.HostVisible = !_userPaused && IsAttachedToWindow && IsShown && _windowFocused;
+    }
 
     // Last focus state reported to OnWindowFocusChanged (seeded on attach).
     private bool _windowFocused;
 
-    private void Init(IAttributeSet? attrs)
+    private void Init(IAttributeSet? attrs, int defStyleAttr)
     {
         SetWillNotDraw(false);
         _shimmerDrawable.SetCallback(this);
         // Not attached yet: keep XML is_loading/auto_start from starting an animator until shown.
         _shimmerDrawable.HostVisible = false;
 
-        var cfg = ShimmerAttributeReader.Read(Context!, attrs);
+        var cfg = ShimmerAttributeReader.Read(Context!, attrs, defStyleAttr);
 
         _shimmerDrawable.ApplyInitialAttributes(
             cfg.BaseColor, cfg.HighlightColor,
             cfg.Angle, cfg.Duration, cfg.RepeatDelay, cfg.RepeatCount, cfg.RepeatMode,
             cfg.Intensity, cfg.Dropoff,
-            cfg.Direction, cfg.Shape,
+            cfg.Direction, cfg.Shape, cfg.Style,
             cfg.UseMask, cfg.MaskUsesBaseColor, cfg.IsLoading, cfg.AutoStart, cfg.ReduceMotion);
 
         _state = cfg.IsLoading ? ShimmerState.Loading : ShimmerState.Content;
@@ -492,10 +803,10 @@ public class ShimmerFrameLayout : FrameLayout
         SyncHostVisible();
     }
 
-    protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
+    protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
     {
-        base.OnLayout(changed, left, top, right, bottom);
-        _shimmerDrawable.SetBounds(0, 0, Width, Height);
+        base.OnSizeChanged(w, h, oldw, oldh);
+        if (!_disposed) _shimmerDrawable.SetBounds(0, 0, w, h);
     }
 
     // Cached from OnScrollChanged so Draw() doesn't read ScrollX/ScrollY over JNI every frame.
@@ -513,7 +824,7 @@ public class ShimmerFrameLayout : FrameLayout
     public override void OnRtlPropertiesChanged(Android.Views.LayoutDirection layoutDirection)
     {
         base.OnRtlPropertiesChanged(layoutDirection);
-        _shimmerDrawable.SetLayoutDirection(layoutDirection);
+        if (!_disposed) _shimmerDrawable.SetLayoutDirection(layoutDirection);
     }
 
     protected override bool VerifyDrawable(Drawable who)
@@ -524,6 +835,11 @@ public class ShimmerFrameLayout : FrameLayout
     public override void Draw(Canvas? canvas)
     {
         if (canvas == null) return;
+        if (_disposed)
+        {
+            base.Draw(canvas);
+            return;
+        }
         ShimmerCompositing.Draw(this, canvas, _shimmerDrawable, _drawBase ??= c => base.Draw(c), _scrollX, _scrollY);
     }
 
@@ -537,7 +853,7 @@ public class ShimmerFrameLayout : FrameLayout
     protected override void OnDetachedFromWindow()
     {
         base.OnDetachedFromWindow();
-        _shimmerDrawable.HostVisible = false;
+        if (!_disposed) _shimmerDrawable.HostVisible = false;
     }
 
     /// <summary>
@@ -564,19 +880,26 @@ public class ShimmerFrameLayout : FrameLayout
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !_disposed)
         {
-            _stateAnimator?.RemoveAllUpdateListeners();
-            _stateAnimator?.RemoveAllListeners();
-            _stateAnimator?.Cancel();
-            _stateAnimator?.Dispose();
-            _stateAnimator = null;
-            _stateListener?.Dispose();
-            _stateListener = null;
-            if (_ownsErrorView) _errorView?.Dispose();
-            _errorView = null;
-            _contentVisibilities.Clear();
+            _disposed = true;
+            ClearStateAnimator();
+
+            if (_errorView != null)
+            {
+                _errorView.Animate()?.Cancel();
+                if (_ownsErrorView) DisposeOwnedErrorView(_errorView);
+                _errorView = null;
+            }
+
+            foreach (var (_, backup) in _autoSkeletonBackups)
+            {
+                backup.Placeholder.Dispose();
+            }
             _autoSkeletonBackups.Clear();
+            _autoSkeletonActive = false;
+            _contentVisibilities.Clear();
+
             _shimmerDrawable.SetCallback(null);
             _shimmerDrawable.Dispose();
         }

@@ -43,15 +43,18 @@ namespace Shimmer.Sample
             SetupButton(Resource.Id.btnSelfTest, () => RunSelfTest());
 
             // `adb shell am start -n <pkg>/<activity> --ez autotest true` runs the self-test unattended.
-            if (Intent?.GetBooleanExtra("autotest", false) == true)
+            if (savedInstanceState == null)
             {
-                Window?.DecorView.PostDelayed(() => RunSelfTest(), 800);
-            }
+                if (Intent?.GetBooleanExtra("autotest", false) == true)
+                {
+                    Window?.DecorView.PostDelayed(() => RunSelfTest(), 800);
+                }
 
-            switch (Intent?.GetStringExtra("demo"))
-            {
-                case "autoskeleton": Window?.DecorView.PostDelayed(ShowAutoSkeletonDemo, 500); break;
-                case "shared": Window?.DecorView.PostDelayed(ShowSharedShaderDemo, 500); break;
+                switch (Intent?.GetStringExtra("demo"))
+                {
+                    case "autoskeleton": Window?.DecorView.PostDelayed(ShowAutoSkeletonDemo, 500); break;
+                    case "shared": Window?.DecorView.PostDelayed(ShowSharedShaderDemo, 500); break;
+                }
             }
         }
 
@@ -192,7 +195,7 @@ namespace Shimmer.Sample
 
             // Direction Spinner
             var directionLabel = new TextView(context) { Text = "Direction:" };
-            var directions = new[] { "LeftToRight", "RightToLeft", "TopToBottom", "BottomToTop" };
+            var directions = new[] { "LeftToRight", "RightToLeft", "TopToBottom", "BottomToTop", "StartToEnd", "EndToStart" };
             var dirSpinner = new Spinner(context);
             dirSpinner.Adapter = new ArrayAdapter<string>(context, Android.Resource.Layout.SimpleSpinnerItem, directions);
 
@@ -237,10 +240,14 @@ namespace Shimmer.Sample
             root.AddView(durationSeek);
             root.AddView(intensityLabel);
             root.AddView(intensitySeek);
+            root.AddView(dropoffLabel);
+            root.AddView(dropoffSeek);
             root.AddView(directionLabel);
             root.AddView(dirSpinner);
             root.AddView(shapeLabel);
             root.AddView(shapeSpinner);
+            root.AddView(interpLabel);
+            root.AddView(interpSpinner);
             root.AddView(applyBtn);
 
             using var dialogBuilder = new AlertDialog.Builder(context);

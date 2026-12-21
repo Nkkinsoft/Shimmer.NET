@@ -25,16 +25,31 @@ internal static class ShimmerCompositing
         if (!shimmerDrawable.IsLoading || !shimmerDrawable.UseMask)
         {
             drawBase(canvas);
-            if (shimmerDrawable.IsLoading)
+            if (shimmerDrawable.IsLoading && shimmerDrawable.Alpha > 0)
             {
                 DrawShimmer(canvas, shimmerDrawable, scrollX, scrollY);
             }
             return;
         }
 
+        // Reuse the drawable's cached bounds dimensions instead of calling view.Width/Height over
+        // JNI every frame; fall back to view dimensions only before bounds have been assigned.
+        float width = shimmerDrawable.CachedWidth;
+        float height = shimmerDrawable.CachedHeight;
+        if (width <= 0f || height <= 0f)
+        {
+            width = view.Width;
+            height = view.Height;
+            if (width <= 0f || height <= 0f)
+            {
+                drawBase(canvas);
+                return;
+            }
+        }
+
         // The canvas View.Draw receives is already translated by (-ScrollX, -ScrollY), so the
         // visible area starts at the scroll offset, not at 0.
-        int saveCount = canvas.SaveLayer(scrollX, scrollY, scrollX + view.Width, scrollY + view.Height, null);
+        int saveCount = canvas.SaveLayer(scrollX, scrollY, scrollX + width, scrollY + height, null);
         var paint = shimmerDrawable.ShimmerPaint;
         var oldXfermode = paint.Xfermode;
         try

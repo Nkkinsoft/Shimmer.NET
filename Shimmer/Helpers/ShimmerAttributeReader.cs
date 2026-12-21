@@ -24,6 +24,7 @@ internal readonly record struct ShimmerAttributeSet(
     float Dropoff,
     ShimmerDirection? Direction,
     ShimmerShape? Shape,
+    ShimmerStyle? Style,
     bool UseMask,
     bool MaskUsesBaseColor,
     bool AutoSkeleton,
@@ -40,7 +41,7 @@ internal readonly record struct ShimmerAttributeSet(
 /// </summary>
 internal static class ShimmerAttributeReader
 {
-    public static ShimmerAttributeSet Read(Context context, IAttributeSet? attrs)
+    public static ShimmerAttributeSet Read(Context context, IAttributeSet? attrs, int defStyleAttr = 0)
     {
         Color? baseColor = null;
         Color? highlightColor = null;
@@ -53,6 +54,7 @@ internal static class ShimmerAttributeReader
         float dropoff = 0.5f;
         ShimmerDirection? direction = null;
         ShimmerShape? shape = null;
+        ShimmerStyle? style = null;
         bool useMask = false;
         bool maskUsesBaseColor = false;
         bool autoSkeleton = false;
@@ -62,9 +64,9 @@ internal static class ShimmerAttributeReader
         int? highlightAlpha = null;
         bool? reduceMotionOverride = null;
 
-        if (attrs != null)
+        if (attrs != null || defStyleAttr != 0)
         {
-            var a = context.ObtainStyledAttributes(attrs, Resource.Styleable.ShimmerFrameLayout);
+            var a = context.ObtainStyledAttributes(attrs, Resource.Styleable.ShimmerFrameLayout, defStyleAttr, 0);
             try
             {
                 if (a.HasValue(Resource.Styleable.ShimmerFrameLayout_shimmer_base_color))
@@ -88,6 +90,11 @@ internal static class ShimmerAttributeReader
                 if (a.HasValue(Resource.Styleable.ShimmerFrameLayout_shimmer_shape))
                 {
                     shape = (ShimmerShape)a.GetInt(Resource.Styleable.ShimmerFrameLayout_shimmer_shape, (int)ShimmerShape.Linear);
+                }
+
+                if (a.HasValue(Resource.Styleable.ShimmerFrameLayout_shimmer_style))
+                {
+                    style = (ShimmerStyle)a.GetInt(Resource.Styleable.ShimmerFrameLayout_shimmer_style, (int)ShimmerStyle.Sweep);
                 }
 
                 if (a.HasValue(Resource.Styleable.ShimmerFrameLayout_shimmer_repeat_mode))
@@ -131,6 +138,7 @@ internal static class ShimmerAttributeReader
             finally
             {
                 a.Recycle();
+                a.Dispose();
             }
         }
 
@@ -164,7 +172,7 @@ internal static class ShimmerAttributeReader
             baseColor.Value, highlightColor.Value,
             angle, duration, repeatDelay, repeatCount, repeatMode,
             intensity, dropoff,
-            direction, shape,
+            direction, shape, style,
             useMask, maskUsesBaseColor, autoSkeleton, isLoading, autoStart, reduceMotion);
     }
 
@@ -173,12 +181,12 @@ internal static class ShimmerAttributeReader
     /// styleable: <c>shimmer_duration</c>, <c>shimmer_repeat_delay</c>,
     /// <c>shimmer_stagger_delay</c> and <c>shimmer_use_shared_shader</c>.
     /// </summary>
-    public static ShimmerGroupAttributeSet ReadGroup(Context context, IAttributeSet? attrs)
+    public static ShimmerGroupAttributeSet ReadGroup(Context context, IAttributeSet? attrs, int defStyleAttr = 0)
     {
         var defaults = new ShimmerGroupAttributeSet(1000, 0, 0, false);
-        if (attrs == null) return defaults;
+        if (attrs == null && defStyleAttr == 0) return defaults;
 
-        var a = context.ObtainStyledAttributes(attrs, Resource.Styleable.ShimmerFrameLayout);
+        var a = context.ObtainStyledAttributes(attrs, Resource.Styleable.ShimmerFrameLayout, defStyleAttr, 0);
         try
         {
             return new ShimmerGroupAttributeSet(
@@ -190,6 +198,7 @@ internal static class ShimmerAttributeReader
         finally
         {
             a.Recycle();
+            a.Dispose();
         }
     }
 }
