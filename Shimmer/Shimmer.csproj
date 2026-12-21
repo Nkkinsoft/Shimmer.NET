@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0-android36.0;net11.0-android37.0</TargetFrameworks>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
@@ -10,9 +10,9 @@
 
     <!-- NuGet Metadata -->
     <PackageId>Shimmer.NET</PackageId>
-    <Version>2.0.1</Version>
+    <Version>2.1.0</Version>
     <Authors>NkkinSoft</Authors>
-    <Description>A high-performance, pure C# shimmer and skeleton-loading library for .NET Android. Features AutoSkeleton (turns existing TextViews/ImageViews into placeholders automatically), PorterDuff content-aware masking, synchronized multi-view sweeping with a shared shader (ShimmerGroup), Loading/Content/Error state transitions with a built-in retry view, ShimmerRecyclerView, ShimmerTextView/ShimmerImageView, code-built presets, automatic dark mode, and reduced-motion support. 100% C#, no Java/Kotlin bindings required. .NET 10/11 compatible, trim-safe, AOT-compatible.</Description>
+    <Description>A high-performance, pure C# shimmer and skeleton-loading library for .NET Android. Features AutoSkeleton with multi-line and circular options, Sweep/Pulse/Wave styles, curated color palettes and Material 3 surface token support, PorterDuff content-aware masking, synchronized multi-widget sweeping with a shared shader (ShimmerGroup), synchronized ShimmerRecyclerView with code-behind preset factories, Loading/Content/Error state transitions, ShimmerTextView/ShimmerImageView, code-built presets, automatic dark mode, and reduced-motion support. 100% C#, no Java/Kotlin bindings required. .NET 10/11 compatible, trim-safe, AOT-compatible.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/NkkinSoft/Shimmer.NET</PackageProjectUrl>
     <RepositoryUrl>https://github.com/NkkinSoft/Shimmer.NET</RepositoryUrl>
@@ -30,9 +30,9 @@
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
     <Deterministic>true</Deterministic>
     <EnablePackageValidation>true</EnablePackageValidation>
-    <!-- Fail the pack if the public API differs from the published 2.0.0 (downloaded from nuget.org). -->
-    <PackageValidationBaselineVersion>2.0.0</PackageValidationBaselineVersion>
-    <PackageReleaseNotes>2.0.1: no longer requires preview features. 2.0.0 was built with EnablePreviewFeatures, which marked the assembly [RequiresPreviewFeatures] and forced every app using it to opt in to preview features (CA2252 errors). Removed that and the runtime settings that have no effect in a library; trimming/AOT analyzers are now enabled. Same API as 2.0.0. See CHANGELOG.md.</PackageReleaseNotes>
+    <!-- Fail the pack if the public API differs from the published 2.0.1 (downloaded from nuget.org). -->
+    <PackageValidationBaselineVersion>2.0.1</PackageValidationBaselineVersion>
+    <PackageReleaseNotes>2.1.0: ShimmerStyle (Sweep/Pulse/Wave), curated ShimmerPalette and Material 3 surface color resolution, ShimmerRecyclerView synchronized clock and code-behind view-factory overload, richer AutoSkeleton options (ShimmerSkeletonOptions, multi-line text placeholders, circular square images, per-view skip), multi-widget ShimmerGroup sync with single-per-tick shared shader matrix updates, seeded preset widths, Pause/Resume on ShimmerTextView/ShimmerImageView, and lifecycle/disposal/masking fixes. See CHANGELOG.md.</PackageReleaseNotes>
 
     <!-- Trimming/AOT analyzers back the "trim-safe" claim in the description; warnings show up in the build. -->
     <IsTrimmable>true</IsTrimmable>

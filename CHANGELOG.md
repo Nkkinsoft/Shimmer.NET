@@ -1,8 +1,33 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to **Shimmer.NET** will be documented in this file.
 
 ## [Unreleased]
+
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- **Animation styles (`ShimmerStyle` / `app:shimmer_style`)**: choose between `Sweep` (classic directional gradient), `Pulse` (breathing alpha pulse), and `Wave` (smooth sinusoidal wave). `ReduceMotion = true` still enforces the static `Pulse` fallback.
+- **Curated color palettes & Material 3 theme tokens**: `ShimmerPalette` (`Neutral`, `Warm`, `Cool`, `HighContrast`), `ShimmerDrawable.ApplyPalette(palette, isDarkMode)`, `ApplyPalette(palette)` on `ShimmerFrameLayout`/`ShimmerTextView`/`ShimmerImageView`, and opt-in `ShimmerFrameLayout.ApplyMaterial3Colors()` (resolves `colorSurfaceContainer` / `colorSurfaceContainerHighest` without a Material Components dependency).
+- **Synchronized `ShimmerRecyclerView` with code-behind factories**: `ShimmerRecyclerView` now drives all visible placeholder rows off a single lifecycle-gated clock (`IsLoading`, `IsClockRunning`, `Duration`, `RepeatDelay`, `StaggerDelay`, `Interpolator`, and XML `shimmer_*` clock attributes) and adds `ShowLoading(Func<Context, View> viewFactory, int itemCount = 10)` so `ShimmerPresets` work directly as list rows with no XML.
+- **Richer `AutoSkeleton` options**: `ShimmerSkeletonOptions` (`CornerRadiusDp`, `PlaceholderColor`, `CircleForSquareImages`, `MultiLineTextPlaceholders`, `LastLineWidthFraction`), `AutoSkeleton(ShimmerSkeletonOptions)`, and `ShimmerFrameLayout.SetAutoSkeletonSkip(view, skip)` / `IsAutoSkeletonSkipped(view)`.
+- **`ShimmerGroup` multi-widget sync & custom interpolator**: `ShimmerGroup` now synchronizes `ShimmerTextView` and `ShimmerImageView` descendants alongside `ShimmerFrameLayout`s, defaults to a linear interpolator matching standalone drawables, and exposes `ShimmerGroup.Interpolator`.
+- **Seeded preset widths**: deterministic seeded overloads on `ShimmerPresets.CreateComment`, `CreateMediaRow`, and `CreateMediaList` vary each row's final line width across 40%–85%.
+- **Widget parity & custom error icons**: `Pause()` / `Resume()` on `ShimmerTextView` and `ShimmerImageView`, and `ShimmerFrameLayout.ShowError(message, retryText, iconResId, onRetry)`.
+
+### Changed
+
+- **Lower per-frame and startup overhead**: `ShimmerDrawable` and `ShimmerGroup` create native `ValueAnimator` peers lazily on `Start()`; `ShimmerGroup` updates its shared shader only when appearance/layout changes (event-driven instead of per-frame polling) and applies `Shader.SetLocalMatrix` once per tick for all matching children; `ShimmerCompositing` reuses cached drawable bounds; `ShimmerFrameLayout` transitions avoid boxing `Java.Lang.Integer` and skip no-op alpha animators; `ShimmerTheme` uses static `Color` constants instead of `Color.ParseColor` JNI calls; `ShimmerPresets` caches display density/placeholder color and batches mask setup.
+- **Expanded host unit tests**: `Shimmer.Tests` now runs 79 pure-C# assertions on both `net10.0` and `net11.0`.
+
+### Fixed
+
+- **Mask mode during `RepeatDelay`**: drawing in mask mode during the repeat-delay tail no longer flashes raw unmasked content.
+- **`RepeatMode.Reverse` with `RepeatDelay`**: reverse iterations now sweep backward during the active window and keep the pause at the end of the cycle.
+- **Finite `RepeatCount` and empty bounds**: `ShimmerDrawable` now clears its running flag when finite animations end and clears/disposes owned shaders on empty bounds; `IsLoading` changes always invalidate the drawable; overshooting interpolators no longer yield negative pulse alpha; `Angle` rejects `NaN`/`Infinity`.
+- **Disposal, leaks & lifecycle**: added `_disposed` guards across all widgets and `ShimmerDrawable`; disposed active `AutoSkeleton` placeholder drawables on `Dispose` and `OnViewRemoved`, skipped `RecyclerView` subtrees, and hid/restored `TextView` hints and compound drawables; canceled in-flight error-view animations, detached re-parented error views, and disposed owned child views; forwarded `defStyleAttr` and disposed `TypedArray` in `ShimmerAttributeReader`; stopped `ShimmerGroup` from recursing into nested groups, respected explicit `Stop()` across re-attach, and added JNI activation constructors on internal listeners and `ShimmerRecyclerView`'s adapter/ViewHolder.
+- **Presets RTL & validation**: `CreateProfile` and `CreateComment` now use `SetPaddingRelative` for RTL layouts, and `CreateMediaList` validates `lineCount` and `thumbnailSizeDp` even when `itemCount == 0`.
 
 ## [2.0.1] - 2026-11-16
 

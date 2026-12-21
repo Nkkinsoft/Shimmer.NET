@@ -23,20 +23,25 @@ public static class ShimmerPresets
     public static ShimmerFrameLayout CreateProfile(Context context, float cornerRadius = DefaultCornerRadius)
     {
         ValidateArguments(context, cornerRadius);
-        var container = CreateBaseContainer(context);
+        float density = ShimmerTheme.GetDensity(context);
+        Color placeholderColor = GetPlaceholderColor(context);
+        int cornerPx = Dp(density, cornerRadius);
+
+        var container = CreateBaseContainer(context, density);
         var layout = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Horizontal };
-        int padding = Dp(context, 16);
+        int padding = Dp(density, 16);
         layout.SetPadding(padding, padding, padding, padding);
 
-        int avatarSize = Dp(context, 64);
+        int avatarSize = Dp(density, 64);
         var avatar = new View(context) { LayoutParameters = new LinearLayout.LayoutParams(avatarSize, avatarSize) };
-        avatar.Background = CreatePlaceholderDrawable(context, ShapeType.Oval);
+        avatar.Background = CreatePlaceholderDrawable(placeholderColor, ShapeType.Oval, 0);
 
         var textContainer = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Vertical, LayoutParameters = new LinearLayout.LayoutParams(0, -2, 1f) };
-        textContainer.SetPadding(Dp(context, 16), 0, 0, 0);
+        textContainer.SetPaddingRelative(Dp(density, 16), 0, 0, 0);
 
-        var line1 = CreateLine(context, Dp(context, 150), Dp(context, 20), cornerRadius);
-        var line2 = CreateLine(context, Dp(context, 100), Dp(context, 15), cornerRadius);
+        int lineGap = Dp(density, 8);
+        var line1 = CreateLine(context, placeholderColor, Dp(density, 150), Dp(density, 20), cornerPx, lineGap);
+        var line2 = CreateLine(context, placeholderColor, Dp(density, 100), Dp(density, 15), cornerPx, lineGap);
 
         textContainer.AddView(line1);
         textContainer.AddView(line2);
@@ -54,18 +59,29 @@ public static class ShimmerPresets
     public static ShimmerFrameLayout CreatePost(Context context, float cornerRadius = DefaultCornerRadius)
     {
         ValidateArguments(context, cornerRadius);
-        var container = CreateBaseContainer(context);
+        float density = ShimmerTheme.GetDensity(context);
+        Color placeholderColor = GetPlaceholderColor(context);
+        int cornerPx = Dp(density, cornerRadius);
+
+        return CreatePostCore(context, density, placeholderColor, cornerPx);
+    }
+
+    private static ShimmerFrameLayout CreatePostCore(Context context, float density, Color placeholderColor, int cornerPx)
+    {
+        var container = CreateBaseContainer(context, density);
         var layout = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Vertical };
 
-        var image = new View(context) { LayoutParameters = new LinearLayout.LayoutParams(-1, Dp(context, 200)) };
-        image.Background = CreatePlaceholderDrawable(context, ShapeType.Rectangle, cornerRadius);
+        var image = new View(context) { LayoutParameters = new LinearLayout.LayoutParams(-1, Dp(density, 200)) };
+        image.Background = CreatePlaceholderDrawable(placeholderColor, ShapeType.Rectangle, cornerPx);
 
         var content = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Vertical };
-        int padding = Dp(context, 16);
+        int padding = Dp(density, 16);
+        int lineHeight = Dp(density, 15);
+        int lineGap = Dp(density, 8);
         content.SetPadding(padding, padding, padding, padding);
-        content.AddView(CreateLine(context, -1, Dp(context, 15), cornerRadius));
-        content.AddView(CreateLine(context, -1, Dp(context, 15), cornerRadius));
-        content.AddView(CreateLine(context, Dp(context, 200), Dp(context, 15), cornerRadius));
+        content.AddView(CreateLine(context, placeholderColor, -1, lineHeight, cornerPx, lineGap));
+        content.AddView(CreateLine(context, placeholderColor, -1, lineHeight, cornerPx, lineGap));
+        content.AddView(CreateLine(context, placeholderColor, Dp(density, 200), lineHeight, cornerPx, lineGap));
 
         layout.AddView(image);
         layout.AddView(content);
@@ -83,6 +99,10 @@ public static class ShimmerPresets
         ValidateArguments(context, cornerRadius);
         if (itemCount < 0) throw new ArgumentOutOfRangeException(nameof(itemCount));
 
+        float density = ShimmerTheme.GetDensity(context);
+        Color placeholderColor = GetPlaceholderColor(context);
+        int cornerPx = Dp(density, cornerRadius);
+
         var group = new ShimmerGroup(context)
         {
             Orientation = Android.Widget.Orientation.Vertical,
@@ -91,7 +111,7 @@ public static class ShimmerPresets
 
         for (int i = 0; i < itemCount; i++)
         {
-            group.AddView(CreatePost(context, cornerRadius));
+            group.AddView(CreatePostCore(context, density, placeholderColor, cornerPx));
         }
 
         return group;
@@ -103,23 +123,38 @@ public static class ShimmerPresets
     /// ragged end of a real paragraph.
     /// </summary>
     public static ShimmerFrameLayout CreateComment(Context context, int lineCount = 2, float cornerRadius = DefaultCornerRadius)
+        => CreateCommentCore(context, lineCount, cornerRadius, lastLineWeight: 0.6f);
+
+    /// <summary>
+    /// Creates a comment/chat-row skeleton whose final body line width varies deterministically
+    /// from <paramref name="seed"/> (in the 40%–85% range) so repeated rows look organic.
+    /// </summary>
+    public static ShimmerFrameLayout CreateComment(Context context, int lineCount, float cornerRadius, int seed)
+        => CreateCommentCore(context, lineCount, cornerRadius, ShimmerMath.ComputeSeededLastLineFraction(seed));
+
+    private static ShimmerFrameLayout CreateCommentCore(Context context, int lineCount, float cornerRadius, float lastLineWeight)
     {
         ValidateArguments(context, cornerRadius);
         if (lineCount < 1) throw new ArgumentOutOfRangeException(nameof(lineCount));
 
-        var container = CreateBaseContainer(context);
+        float density = ShimmerTheme.GetDensity(context);
+        Color placeholderColor = GetPlaceholderColor(context);
+        int cornerPx = Dp(density, cornerRadius);
+        int lineGap = Dp(density, 8);
+
+        var container = CreateBaseContainer(context, density);
         var layout = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Horizontal };
-        int padding = Dp(context, 8);
+        int padding = Dp(density, 8);
         layout.SetPadding(padding, padding, padding, padding);
 
-        int avatarSize = Dp(context, 40);
+        int avatarSize = Dp(density, 40);
         var avatar = new View(context) { LayoutParameters = new LinearLayout.LayoutParams(avatarSize, avatarSize) };
-        avatar.Background = CreatePlaceholderDrawable(context, ShapeType.Oval);
+        avatar.Background = CreatePlaceholderDrawable(placeholderColor, ShapeType.Oval, 0);
 
         var body = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Vertical, LayoutParameters = new LinearLayout.LayoutParams(0, -2, 1f) };
-        body.SetPadding(Dp(context, 12), 0, 0, 0);
-        body.AddView(CreateLine(context, Dp(context, 96), Dp(context, 14), cornerRadius));
-        AddParagraph(context, body, lineCount, Dp(context, 12), cornerRadius);
+        body.SetPaddingRelative(Dp(density, 12), 0, 0, 0);
+        body.AddView(CreateLine(context, placeholderColor, Dp(density, 96), Dp(density, 14), cornerPx, lineGap));
+        AddParagraph(context, body, placeholderColor, lineCount, Dp(density, 12), cornerPx, lineGap, lastLineWeight);
 
         layout.AddView(avatar);
         layout.AddView(body);
@@ -140,10 +175,16 @@ public static class ShimmerPresets
         if (rows < 0) throw new ArgumentOutOfRangeException(nameof(rows));
         if (!float.IsFinite(tileHeightDp) || tileHeightDp <= 0f) throw new ArgumentOutOfRangeException(nameof(tileHeightDp));
 
-        var container = CreateBaseContainer(context);
+        float density = ShimmerTheme.GetDensity(context);
+        Color placeholderColor = GetPlaceholderColor(context);
+        int cornerPx = Dp(density, cornerRadius);
+
+        var container = CreateBaseContainer(context, density);
         var grid = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Vertical };
-        int gap = Dp(context, 4);
-        int tileHeight = Dp(context, tileHeightDp);
+        int gap = Dp(density, 4);
+        int tileHeight = Dp(density, tileHeightDp);
+        int bottomMargin = Dp(density, 8);
+        int captionHeight = Dp(density, 12);
 
         for (int r = 0; r < rows; r++)
         {
@@ -157,10 +198,10 @@ public static class ShimmerPresets
                 };
                 tile.SetPadding(gap, gap, gap, gap);
 
-                var image = new View(context) { LayoutParameters = new LinearLayout.LayoutParams(-1, tileHeight) { BottomMargin = Dp(context, 8) } };
-                image.Background = CreatePlaceholderDrawable(context, ShapeType.Rectangle, cornerRadius);
+                var image = new View(context) { LayoutParameters = new LinearLayout.LayoutParams(-1, tileHeight) { BottomMargin = bottomMargin } };
+                image.Background = CreatePlaceholderDrawable(placeholderColor, ShapeType.Rectangle, cornerPx);
                 tile.AddView(image);
-                AddParagraph(context, tile, 1, Dp(context, 12), cornerRadius);
+                AddParagraph(context, tile, placeholderColor, 1, captionHeight, cornerPx, bottomMargin, 0.6f);
 
                 row.AddView(tile);
             }
@@ -183,19 +224,45 @@ public static class ShimmerPresets
         if (lineCount < 1) throw new ArgumentOutOfRangeException(nameof(lineCount));
         if (!float.IsFinite(thumbnailSizeDp) || thumbnailSizeDp <= 0f) throw new ArgumentOutOfRangeException(nameof(thumbnailSizeDp));
 
-        var container = CreateBaseContainer(context);
+        float density = ShimmerTheme.GetDensity(context);
+        Color placeholderColor = GetPlaceholderColor(context);
+        return CreateMediaRowCore(context, density, placeholderColor, lineCount, thumbnailSizeDp, Dp(density, cornerRadius), lastLineWeight: 0.6f);
+    }
+
+    /// <summary>
+    /// Creates a horizontal media/news row skeleton whose final headline line width varies
+    /// deterministically from <paramref name="seed"/> (in the 40%–85% range).
+    /// </summary>
+    public static ShimmerFrameLayout CreateMediaRow(Context context, int lineCount, float thumbnailSizeDp, float cornerRadius, int seed)
+    {
+        ValidateArguments(context, cornerRadius);
+        if (lineCount < 1) throw new ArgumentOutOfRangeException(nameof(lineCount));
+        if (!float.IsFinite(thumbnailSizeDp) || thumbnailSizeDp <= 0f) throw new ArgumentOutOfRangeException(nameof(thumbnailSizeDp));
+
+        float density = ShimmerTheme.GetDensity(context);
+        Color placeholderColor = GetPlaceholderColor(context);
+        return CreateMediaRowCore(
+            context, density, placeholderColor, lineCount, thumbnailSizeDp, Dp(density, cornerRadius),
+            ShimmerMath.ComputeSeededLastLineFraction(seed));
+    }
+
+    private static ShimmerFrameLayout CreateMediaRowCore(
+        Context context, float density, Color placeholderColor,
+        int lineCount, float thumbnailSizeDp, int cornerPx, float lastLineWeight)
+    {
+        var container = CreateBaseContainer(context, density);
         var layout = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Horizontal };
-        int padding = Dp(context, 8);
+        int padding = Dp(density, 8);
         layout.SetPadding(padding, padding, padding, padding);
 
-        int thumb = Dp(context, thumbnailSizeDp);
+        int thumb = Dp(density, thumbnailSizeDp);
         var thumbnail = new View(context) { LayoutParameters = new LinearLayout.LayoutParams(thumb, thumb) };
-        thumbnail.Background = CreatePlaceholderDrawable(context, ShapeType.Rectangle, cornerRadius);
+        thumbnail.Background = CreatePlaceholderDrawable(placeholderColor, ShapeType.Rectangle, cornerPx);
 
         var body = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Vertical, LayoutParameters = new LinearLayout.LayoutParams(0, -2, 1f) };
         // Relative padding so the gutter sits on the correct side in RTL.
-        body.SetPaddingRelative(Dp(context, 12), 0, 0, 0);
-        AddParagraph(context, body, lineCount, Dp(context, 14), cornerRadius);
+        body.SetPaddingRelative(Dp(density, 12), 0, 0, 0);
+        AddParagraph(context, body, placeholderColor, lineCount, Dp(density, 14), cornerPx, Dp(density, 8), lastLineWeight);
 
         layout.AddView(thumbnail);
         layout.AddView(body);
@@ -204,14 +271,31 @@ public static class ShimmerPresets
     }
 
     /// <summary>
-    /// Creates a vertical list of repeated <see cref="CreateMediaRow"/> skeletons synchronized by a
+    /// Creates a vertical list of repeated <see cref="CreateMediaRow(Context, int, float, float)"/> skeletons synchronized by a
     /// <see cref="ShimmerGroup"/>, so every article row sweeps together. The common layout for a
     /// news or search feed while it loads.
     /// </summary>
     public static ShimmerGroup CreateMediaList(Context context, int itemCount = 6, int lineCount = 3, float thumbnailSizeDp = 88f, float cornerRadius = DefaultCornerRadius)
+        => CreateMediaListCore(context, itemCount, lineCount, thumbnailSizeDp, cornerRadius, seed: null);
+
+    /// <summary>
+    /// Creates a vertical list of repeated media rows whose final headline line widths vary
+    /// deterministically per row from <paramref name="seed"/> for an organic feed silhouette.
+    /// </summary>
+    public static ShimmerGroup CreateMediaList(Context context, int itemCount, int lineCount, float thumbnailSizeDp, float cornerRadius, int seed)
+        => CreateMediaListCore(context, itemCount, lineCount, thumbnailSizeDp, cornerRadius, seed);
+
+    private static ShimmerGroup CreateMediaListCore(
+        Context context, int itemCount, int lineCount, float thumbnailSizeDp, float cornerRadius, int? seed)
     {
         ValidateArguments(context, cornerRadius);
         if (itemCount < 0) throw new ArgumentOutOfRangeException(nameof(itemCount));
+        if (lineCount < 1) throw new ArgumentOutOfRangeException(nameof(lineCount));
+        if (!float.IsFinite(thumbnailSizeDp) || thumbnailSizeDp <= 0f) throw new ArgumentOutOfRangeException(nameof(thumbnailSizeDp));
+
+        float density = ShimmerTheme.GetDensity(context);
+        Color placeholderColor = GetPlaceholderColor(context);
+        int cornerPx = Dp(density, cornerRadius);
 
         var group = new ShimmerGroup(context)
         {
@@ -221,7 +305,8 @@ public static class ShimmerPresets
 
         for (int i = 0; i < itemCount; i++)
         {
-            group.AddView(CreateMediaRow(context, lineCount, thumbnailSizeDp, cornerRadius));
+            float lastLineWeight = seed.HasValue ? ShimmerMath.ComputeSeededLastLineFraction(seed.Value, i) : 0.6f;
+            group.AddView(CreateMediaRowCore(context, density, placeholderColor, lineCount, thumbnailSizeDp, cornerPx, lastLineWeight));
         }
 
         return group;
@@ -238,20 +323,25 @@ public static class ShimmerPresets
         if (!float.IsFinite(chipWidthDp) || chipWidthDp <= 0f) throw new ArgumentOutOfRangeException(nameof(chipWidthDp));
         if (!float.IsFinite(chipHeightDp) || chipHeightDp <= 0f) throw new ArgumentOutOfRangeException(nameof(chipHeightDp));
 
-        var container = CreateBaseContainer(context);
+        float density = ShimmerTheme.GetDensity(context);
+        Color placeholderColor = GetPlaceholderColor(context);
+        int cornerPx = Dp(density, cornerRadius);
+
+        var container = CreateBaseContainer(context, density);
         var row = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Horizontal };
-        int padding = Dp(context, 8);
+        int padding = Dp(density, 8);
         row.SetPadding(padding, padding, padding, padding);
 
-        int w = Dp(context, chipWidthDp);
-        int h = Dp(context, chipHeightDp);
+        int w = Dp(density, chipWidthDp);
+        int h = Dp(density, chipHeightDp);
+        int marginEnd = Dp(density, 8);
         for (int i = 0; i < count; i++)
         {
             var chip = new View(context)
             {
-                LayoutParameters = new LinearLayout.LayoutParams(w, h) { MarginEnd = Dp(context, 8) }
+                LayoutParameters = new LinearLayout.LayoutParams(w, h) { MarginEnd = marginEnd }
             };
-            chip.Background = CreatePlaceholderDrawable(context, ShapeType.Rectangle, cornerRadius);
+            chip.Background = CreatePlaceholderDrawable(placeholderColor, ShapeType.Rectangle, cornerPx);
             row.AddView(chip);
         }
 
@@ -259,13 +349,15 @@ public static class ShimmerPresets
         return container;
     }
 
-    // Full-width lines with a 60%-wide last line. Weights rather than a fixed dp width keep the
+    // Full-width lines with a ragged last line. Weights rather than a fixed dp width keep the
     // ragged edge proportional on any screen size.
-    private static void AddParagraph(Context context, ViewGroup parent, int lineCount, int lineHeight, float cornerRadius)
+    private static void AddParagraph(
+        Context context, ViewGroup parent, Color placeholderColor,
+        int lineCount, int lineHeight, int cornerPx, int lineGap, float lastLineWeight)
     {
         for (int i = 0; i < lineCount - 1; i++)
         {
-            parent.AddView(CreateLine(context, -1, lineHeight, cornerRadius));
+            parent.AddView(CreateLine(context, placeholderColor, -1, lineHeight, cornerPx, lineGap));
         }
 
         var lastRow = new LinearLayout(context)
@@ -274,51 +366,51 @@ public static class ShimmerPresets
             WeightSum = 1f,
             LayoutParameters = new LinearLayout.LayoutParams(-1, -2)
         };
-        var last = CreateLine(context, 0, lineHeight, cornerRadius);
-        ((LinearLayout.LayoutParams)last.LayoutParameters!).Weight = 0.6f;
+        var last = CreateLine(context, placeholderColor, 0, lineHeight, cornerPx, lineGap);
+        ((LinearLayout.LayoutParams)last.LayoutParameters!).Weight = lastLineWeight;
         lastRow.AddView(last);
         parent.AddView(lastRow);
     }
 
-    private static ShimmerFrameLayout CreateBaseContainer(Context context)
+    private static ShimmerFrameLayout CreateBaseContainer(Context context, float density)
     {
         var shimmer = new ShimmerFrameLayout(context)
         {
-            LayoutParameters = new ViewGroup.LayoutParams(-1, -2),
-            IsLoading = true
+            LayoutParameters = new ViewGroup.LayoutParams(-1, -2)
         };
         // Overlay mode would paint the base color over the whole container and hide the
         // placeholder shapes; mask mode with the base color kept repaints only the shapes.
-        shimmer.ShimmerDrawable.MaskUsesBaseColor = true;
-        shimmer.ShimmerDrawable.UseMask = true;
-        int padding = Dp(context, 8);
+        shimmer.ShimmerDrawable.SetMaskOptions(useMask: true, maskUsesBaseColor: true);
+        // Set Loading without spawning a 300ms fade-in animator for a brand-new placeholder.
+        shimmer.SetState(ShimmerState.Loading, animate: false);
+        int padding = Dp(density, 8);
         shimmer.SetPadding(padding, padding, padding, padding);
         return shimmer;
     }
 
-    private static View CreateLine(Context context, int width, int height, float cornerRadius)
+    private static View CreateLine(Context context, Color placeholderColor, int width, int height, int cornerPx, int bottomMargin)
     {
         var view = new View(context)
         {
-            LayoutParameters = new LinearLayout.LayoutParams(width, height) { BottomMargin = Dp(context, 8) }
+            LayoutParameters = new LinearLayout.LayoutParams(width, height) { BottomMargin = bottomMargin }
         };
-        view.Background = CreatePlaceholderDrawable(context, ShapeType.Rectangle, cornerRadius);
+        view.Background = CreatePlaceholderDrawable(placeholderColor, ShapeType.Rectangle, cornerPx);
         return view;
     }
 
-    private static GradientDrawable CreatePlaceholderDrawable(Context context, ShapeType shape, float cornerRadius = 0f)
+    private static GradientDrawable CreatePlaceholderDrawable(Color placeholderColor, ShapeType shape, int cornerPx)
     {
         var drawable = new GradientDrawable();
         drawable.SetShape(shape);
-        drawable.SetColor(GetPlaceholderColor(context));
-        if (shape == ShapeType.Rectangle && cornerRadius > 0f)
+        drawable.SetColor(placeholderColor);
+        if (shape == ShapeType.Rectangle && cornerPx > 0)
         {
-            drawable.SetCornerRadius(Dp(context, cornerRadius));
+            drawable.SetCornerRadius(cornerPx);
         }
         return drawable;
     }
 
-    private static int Dp(Context context, float value) => ShimmerTheme.Dp(context, value);
+    private static int Dp(float density, float value) => ShimmerTheme.DpFromDensity(density, value);
 
     private static void ValidateArguments(Context context, float cornerRadius)
     {

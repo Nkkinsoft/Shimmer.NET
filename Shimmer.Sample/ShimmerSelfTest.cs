@@ -640,10 +640,20 @@ public class ShimmerSelfTest
         rv.HideLoading();
         Check(ReferenceEquals(rv.GetAdapter(), real2), "double ShowLoading still restores the true original");
 
+        rv.ShowLoading(ctx => ShimmerPresets.CreateMediaRow(ctx, lineCount: 2), 3);
+        await Task.Delay(300);
+        Check(rv.IsLoading, "factory ShowLoading sets IsLoading");
+        Eq(rv.GetAdapter()!.ItemCount, 3, "factory ShowLoading installs placeholder adapter");
+        rv.HideLoading();
+        Check(!rv.IsLoading, "HideLoading clears IsLoading");
+        Check(ReferenceEquals(rv.GetAdapter(), real2), "factory ShowLoading still restores original adapter");
+
         try { rv.ShowLoading(0); Check(false, "invalid layout id rejected"); }
         catch (ArgumentOutOfRangeException) { Check(true, "invalid layout id rejected"); }
         try { rv.ShowLoading(Resource.Layout.sample_card, -1); Check(false, "negative count rejected"); }
         catch (ArgumentOutOfRangeException) { Check(true, "negative count rejected"); }
+        try { rv.ShowLoading((Func<Android.Content.Context, View>)null!); Check(false, "null factory rejected"); }
+        catch (ArgumentNullException) { Check(true, "null factory rejected"); }
     }
 
     private Task Presets()
@@ -659,18 +669,31 @@ public class ShimmerSelfTest
         _host.AddView(post);
 
         var comment = ShimmerPresets.CreateComment(_activity, 3);
+        var seededComment = ShimmerPresets.CreateComment(_activity, 3, 8f, seed: 42);
         var grid = ShimmerPresets.CreateGrid(_activity, 3, 2);
+        var mediaRow = ShimmerPresets.CreateMediaRow(_activity, 3, 72f, 8f, seed: 7);
+        var mediaList = ShimmerPresets.CreateMediaList(_activity, 3, 2, 64f, 8f, seed: 99);
+        var chips = ShimmerPresets.CreateChips(_activity, 4);
         Eq(comment.State, ShimmerState.Loading, "CreateComment starts Loading");
+        Eq(seededComment.State, ShimmerState.Loading, "seeded CreateComment starts Loading");
         Eq(grid.State, ShimmerState.Loading, "CreateGrid starts Loading");
+        Eq(mediaRow.State, ShimmerState.Loading, "CreateMediaRow starts Loading");
+        Eq(mediaList.ChildCount, 3, "CreateMediaList builds requested rows");
+        Eq(chips.State, ShimmerState.Loading, "CreateChips starts Loading");
         var gridRows = (ViewGroup)grid.GetChildAt(0)!;
         Eq(gridRows.ChildCount, 2, "CreateGrid builds requested rows");
         Eq(((ViewGroup)gridRows.GetChildAt(0)!).ChildCount, 3, "CreateGrid builds requested columns");
         _host.AddView(comment);
         _host.AddView(grid);
+        _host.AddView(mediaRow);
+        _host.AddView(mediaList);
+        _host.AddView(chips);
         try { ShimmerPresets.CreateComment(_activity, 0); Check(false, "zero comment lines rejected"); }
         catch (ArgumentOutOfRangeException) { Check(true, "zero comment lines rejected"); }
         try { ShimmerPresets.CreateGrid(_activity, 0); Check(false, "zero grid columns rejected"); }
         catch (ArgumentOutOfRangeException) { Check(true, "zero grid columns rejected"); }
+        try { ShimmerPresets.CreateMediaList(_activity, 0, 0); Check(false, "zero media list lineCount rejected even when itemCount=0"); }
+        catch (ArgumentOutOfRangeException) { Check(true, "zero media list lineCount rejected even when itemCount=0"); }
 
         try { ShimmerPresets.CreateList(_activity, -1); Check(false, "negative item count rejected"); }
         catch (ArgumentOutOfRangeException) { Check(true, "negative item count rejected"); }
@@ -684,6 +707,8 @@ public class ShimmerSelfTest
         var d = new ShimmerDrawable();
         d.Intensity = float.NaN;
         Near(d.Intensity, 0.3f, "NaN intensity falls back");
+        d.Angle = float.NaN;
+        Near(d.Angle, 20f, "NaN angle falls back");
         d.Dropoff = 5f;
         Near(d.Dropoff, 1f, "dropoff clamped to 1");
         d.Intensity = -2f;
@@ -704,6 +729,12 @@ public class ShimmerSelfTest
         Eq(d.Direction, ShimmerDirection.LeftToRight, "invalid direction falls back");
         d.Shape = (ShimmerShape)42;
         Eq(d.Shape, ShimmerShape.Linear, "invalid shape falls back");
+        d.Style = (ShimmerStyle)42;
+        Eq(d.Style, ShimmerStyle.Sweep, "invalid style falls back");
+        d.Style = ShimmerStyle.Wave;
+        Eq(d.Style, ShimmerStyle.Wave, "wave style accepted");
+        d.ApplyPalette(ShimmerPalette.Cool, isDarkMode: true);
+        Check(d.BaseColor != d.HighlightColor, "ApplyPalette sets distinct base and highlight colors");
         try { d.Interpolator = null!; Check(false, "null interpolator rejected"); }
         catch (ArgumentNullException) { Check(true, "null interpolator rejected"); }
 

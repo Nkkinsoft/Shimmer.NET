@@ -46,6 +46,13 @@
             <enum name="radial" value="1" />
         </attr>
 
+        <!-- Animation style: directional sweep, static pulse, or smooth sinusoidal wave -->
+        <attr name="shimmer_style" format="enum">
+            <enum name="sweep" value="0" />
+            <enum name="pulse" value="1" />
+            <enum name="wave" value="2" />
+        </attr>
+
         <!-- Advanced: Repeating Delay (ms) -->
         <attr name="shimmer_repeat_delay" format="integer" />
 
