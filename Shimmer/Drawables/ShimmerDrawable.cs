@@ -85,6 +85,9 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     private float _left;
     private float _top;
     private bool _animatorRunning;
+    // Infinite standalone delay animations sample their animator once per callback.
+    // Draw can reuse that sample, and equal/delay-to-delay callbacks need no redraw.
+    private float _sampledAnimatorProgress = float.NaN;
     private bool _isReversedIteration;
     private int _lastPaintAlpha = -1;
     private bool _disposed;
@@ -713,6 +716,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         if (_valueAnimator != null && !_valueAnimator.IsStarted)
         {
             _isReversedIteration = false;
+            _sampledAnimatorProgress = float.NaN;
             // Set before Start(): when system AnimatorDurationScale == 0 and RepeatCount >= 0,
             // Start() can invoke OnAnimationEnd synchronously, which clears _animatorRunning.
             _animatorRunning = true;
@@ -722,6 +726,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
     public void Stop()
     {
+        _sampledAnimatorProgress = float.NaN;
         _animatorRunning = false;
         _isReversedIteration = false;
         if (!_disposed && _valueAnimator != null && _valueAnimator.IsStarted)
@@ -745,6 +750,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         }
 
         bool wasStarted = IsStarted;
+        _sampledAnimatorProgress = float.NaN;
         _animatorRunning = false;
         _isReversedIteration = false;
 
@@ -876,11 +882,9 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             // AnimatedFraction * range equals AnimatedValue for a 0..range float animator, without
             // boxing a Java.Lang.Float on every frame, while preserving symmetric repeat delays in
             // Reverse repeat mode.
-            rawOffset = ShimmerMath.ComputeEffectiveProgress(
-                _valueAnimator.AnimatedFraction,
-                _animatedRange,
-                _repeatMode == (int)ValueAnimatorRepeatMode.Reverse,
-                _isReversedIteration);
+            rawOffset = float.IsFinite(_sampledAnimatorProgress)
+                ? _sampledAnimatorProgress
+                : EffectiveAnimatorProgress(_valueAnimator);
         }
 
         // If rawOffset > 1, we are in the "repeat delay" phase.
@@ -976,9 +980,26 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
     public override int Opacity => (int)Format.Translucent;
 
+    private float EffectiveAnimatorProgress(ValueAnimator animator) => ShimmerMath.ComputeEffectiveProgress(
+        animator.AnimatedFraction, _animatedRange,
+        _repeatMode == (int)ValueAnimatorRepeatMode.Reverse, _isReversedIteration);
+
     public void OnAnimationUpdate(ValueAnimator animation)
     {
-        if (!_disposed) InvalidateSelf();
+        if (_disposed) return;
+        // Keep the ordinary zero-delay path (and finite completion behavior) unchanged.
+        // Do not suppress invalidations from a caller's unrelated animator.
+        if (!ShimmerMath.CanReuseStandaloneDelay(_repeatDelay, _repeatCount, IsExternallyDriven,
+                ReferenceEquals(animation, _valueAnimator)))
+        {
+            _sampledAnimatorProgress = float.NaN;
+            InvalidateSelf();
+            return;
+        }
+        float previous = _sampledAnimatorProgress;
+        _sampledAnimatorProgress = EffectiveAnimatorProgress(animation);
+        if (ShimmerMath.ProgressChangesPixels(previous, _sampledAnimatorProgress))
+            InvalidateSelf();
     }
 
     protected override void Dispose(bool disposing)
@@ -1040,6 +1061,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             if (_owner != null && _owner.TryGetTarget(out var owner) && !owner._disposed)
             {
                 owner._isReversedIteration = false;
+                owner._sampledAnimatorProgress = float.NaN;
             }
         }
 
@@ -1058,6 +1080,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             {
                 owner._animatorRunning = false;
                 owner._isReversedIteration = false;
+                owner._sampledAnimatorProgress = float.NaN;
             }
         }
     }

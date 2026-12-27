@@ -1,4 +1,5 @@
 using Android.OS;
+using Android.Content;
 using Android.Views;
 using Android.Widget;
 using Google.Android.Material.Button;
@@ -41,6 +42,7 @@ namespace Shimmer.Sample
             SetupButton(Resource.Id.btnAutoSkeleton, ShowAutoSkeletonDemo);
             SetupButton(Resource.Id.btnSharedShader, ShowSharedShaderDemo);
             SetupButton(Resource.Id.btnSelfTest, () => RunSelfTest());
+            SetupButton(Resource.Id.btnBenchmark, () => StartActivity(new Intent(this, typeof(BenchmarkActivity))));
 
             // `adb shell am start -n <pkg>/<activity> --ez autotest true` runs the self-test unattended.
             if (savedInstanceState == null)
