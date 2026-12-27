@@ -219,7 +219,7 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         for (int i = 0; i < _trackedChildren.Count; i++)
         {
             var host = _trackedChildren[i];
-            if (!host.IsHostDisposed && host.ShimmerDrawable.IsLoading)
+            if (!host.IsHostDisposed && host.ShimmerDrawable.IsClockParticipant)
             {
                 anyLoading = true;
                 break;
@@ -237,7 +237,11 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         EvaluateActivity();
     }
 
-    private void OnChildLoadingStateChanged(object? sender, EventArgs e) => EvaluateActivity();
+    private void OnChildActivityChanged(object? sender, EventArgs e)
+    {
+        _sharedShaderDirty = true;
+        EvaluateActivity();
+    }
 
     private void OnChildAppearanceChanged(object? sender, EventArgs e) => _sharedShaderDirty = true;
 
@@ -303,6 +307,7 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
             var host = _trackedChildren[i];
             if (host.IsHostDisposed) continue;
             var drawable = host.ShimmerDrawable;
+            if (!drawable.IsClockParticipant) continue;
             if (!drawable.IsExternallyDriven)
             {
                 drawable.IsExternallyDriven = true;
@@ -365,7 +370,8 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
             {
                 var drawable = child.ShimmerDrawable;
                 drawable.IsExternallyDriven = true;
-                drawable.LoadingStateChanged += OnChildLoadingStateChanged;
+                drawable.LoadingStateChanged += OnChildActivityChanged;
+                drawable.HostVisibilityChanged += OnChildActivityChanged;
                 drawable.AppearanceChanged += OnChildAppearanceChanged;
             }
         }
@@ -388,7 +394,8 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         var drawable = child.ShimmerDrawable;
         if (drawable.IsDisposed) return;
 
-        drawable.LoadingStateChanged -= OnChildLoadingStateChanged;
+        drawable.LoadingStateChanged -= OnChildActivityChanged;
+        drawable.HostVisibilityChanged -= OnChildActivityChanged;
         drawable.AppearanceChanged -= OnChildAppearanceChanged;
 
         if (teardown)
@@ -431,7 +438,7 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         for (int i = 0; i < _trackedChildren.Count; i++)
         {
             var child = _trackedChildren[i];
-            if (!child.IsHostDisposed && child.HostWidth > 0 && child.HostHeight > 0)
+            if (!child.IsHostDisposed && child.ShimmerDrawable.IsClockParticipant && child.HostWidth > 0 && child.HostHeight > 0)
             {
                 reference = child;
                 break;
@@ -477,7 +484,7 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
             var child = _trackedChildren[i];
             if (child.IsHostDisposed) continue;
             var drawable = child.ShimmerDrawable;
-            if (child.HostWidth == _sharedWidth && child.HostHeight == _sharedHeight && Appearance.From(drawable) == _sharedAppearance)
+            if (drawable.IsClockParticipant && child.HostWidth == _sharedWidth && child.HostHeight == _sharedHeight && Appearance.From(drawable) == _sharedAppearance)
             {
                 drawable.SetSharedShader(_sharedShader!, matrixManagedExternally: true);
             }

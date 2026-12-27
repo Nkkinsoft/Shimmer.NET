@@ -3,6 +3,29 @@ using Shimmer.NET.Helpers;
 
 var checks = 0;
 
+// External clock lifecycle and delay invalidation policy.
+for (int bits = 0; bits < 8; bits++)
+{
+    bool loading = (bits & 1) != 0, visible = (bits & 2) != 0, disposed = (bits & 4) != 0;
+    Check(ShimmerMath.IsClockParticipant(loading, visible, disposed) == (bits == 3),
+        $"clock participant truth table {bits}");
+}
+Check(!ShimmerMath.ProgressChangesPixels(0.5f, 0.5f), "identical progress does not redraw");
+Check(ShimmerMath.ProgressChangesPixels(0.5f, 0.6f), "active sweep changes redraw");
+Check(ShimmerMath.ProgressChangesPixels(1f, 1.01f), "delay entry erases prior shimmer");
+Check(!ShimmerMath.ProgressChangesPixels(1.01f, 1.9f), "constant repeat-delay frames do not redraw");
+Check(ShimmerMath.ProgressChangesPixels(1.9f, 0f), "delay exit redraws next sweep");
+Check(ShimmerMath.ProgressChangesPixels(1.9f, 1f), "reverse delay exit redraws sweep");
+int invalidations = 0;
+float previous = 0f;
+for (int tick = 1; tick <= 180; tick++)
+{
+    float next = tick / 120f; // 2s sweep, 1s constant delay at a simulated 60Hz
+    if (ShimmerMath.ProgressChangesPixels(previous, next)) invalidations++;
+    previous = next;
+}
+Check(invalidations == 121, "simulated 2s sweep + 1s delay requires 121 of 180 redraw requests");
+
 // StaggeredProgress
 Near(ShimmerMath.StaggeredProgress(0.5f, 0, 0.2f, 1.0f), 0.5f, "index 0 unchanged");
 Near(ShimmerMath.StaggeredProgress(0.5f, 1, 0.2f, 1.0f), 0.3f, "index 1 offset");

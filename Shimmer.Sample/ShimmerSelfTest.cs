@@ -278,6 +278,15 @@ public class ShimmerSelfTest
         a.SetState(ShimmerState.Loading, false);
         Check(group.IsClockRunning, "clock restarts when a child starts loading");
 
+        a.Pause();
+        Check(!group.IsClockRunning, "group clock stops when last loading child is paused");
+        a.Resume();
+        Check(group.IsClockRunning, "group clock resumes when paused child resumes");
+        a.Visibility = ViewStates.Gone;
+        Check(!group.IsClockRunning, "group clock stops when last loading child is hidden");
+        a.Visibility = ViewStates.Visible;
+        Check(group.IsClockRunning, "group clock resumes when loading child is shown");
+
         group.OnWindowFocusChanged(false);
         Check(!group.IsClockRunning, "group clock pauses on window focus loss");
         group.OnWindowFocusChanged(true);
@@ -347,6 +356,33 @@ public class ShimmerSelfTest
         await Task.Delay(600);
 
         Check(kids.All(k => k.ShimmerDrawable.IsUsingSharedShader), "identical children all use the shared shader");
+
+        kids[0].Pause();
+        float frozen = kids[0].ShimmerDrawable.Progress;
+        await Task.Delay(150);
+        Check(group.IsClockRunning, "other visible shared children keep clock running");
+        Near(kids[0].ShimmerDrawable.Progress, frozen, "paused shared child retains progress");
+        Check(!kids[0].ShimmerDrawable.IsUsingSharedShader, "paused child no longer borrows moving shared matrix");
+        kids[0].Resume();
+        await Task.Delay(150);
+        Check(kids[0].ShimmerDrawable.IsUsingSharedShader, "resumed child reuses shared shader");
+
+        // Replacing the reference shader detaches all former borrowers. Unmatched children
+        // need a private shader immediately, otherwise their loading overlay disappears.
+        kids[0].ShimmerDrawable.Intensity = 0.75f;
+        group.RequestLayout();
+        await Task.Delay(150);
+        Check(!kids[1].ShimmerDrawable.IsUsingSharedShader, "reference change detaches old incompatible borrower");
+        using (var image = Bitmap.CreateBitmap(kids[1].Width, kids[1].Height, Bitmap.Config.Argb8888!)!)
+        {
+            using var canvas = new Canvas(image);
+            kids[1].ShimmerDrawable.Draw(canvas);
+            Check(((uint)image.GetPixel(kids[1].Width / 2, kids[1].Height / 2) >> 24) != 0,
+                "former borrower renders its own shader after replacement");
+        }
+        kids[0].ShimmerDrawable.Intensity = 0.3f;
+        group.RequestLayout();
+        await Task.Delay(150);
 
         // A child with different appearance keeps its own shader.
         kids[1].ShimmerDrawable.Intensity = 0.8f;
@@ -644,6 +680,13 @@ public class ShimmerSelfTest
         await Task.Delay(300);
         Check(rv.IsLoading, "factory ShowLoading sets IsLoading");
         Eq(rv.GetAdapter()!.ItemCount, 3, "factory ShowLoading installs placeholder adapter");
+        var visibleFrames = Enumerable.Range(0, rv.ChildCount)
+            .Select(i => rv.GetChildAt(i)).OfType<ShimmerFrameLayout>().ToArray();
+        Check(visibleFrames.Length > 0 && rv.IsClockRunning, "visible placeholder rows drive recycler clock");
+        foreach (var frame in visibleFrames) frame.Pause();
+        Check(!rv.IsClockRunning, "all paused recycler placeholders stop clock");
+        foreach (var frame in visibleFrames) frame.Resume();
+        Check(rv.IsClockRunning, "resumed recycler placeholders restart clock");
         rv.HideLoading();
         Check(!rv.IsLoading, "HideLoading clears IsLoading");
         Check(ReferenceEquals(rv.GetAdapter(), real2), "factory ShowLoading still restores original adapter");

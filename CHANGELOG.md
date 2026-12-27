@@ -4,6 +4,11 @@ All notable changes to **Shimmer.NET** will be documented in this file.
 
 ## [Unreleased]
 
+- The synchronized group and recycler clocks now stop if every loading host is hidden, detached, paused or disposed. A paused child retains its progress and no longer borrows a moving shared shader from siblings. Host lifetime events are unsubscribed on release.
+- External progress no longer invalidates for duplicate values or consecutive constant repeat-delay frames; the first entry to and exit from the delay still redraw. At a simulated 60 Hz, a 2s sweep plus 1s delay requests 121 instead of 180 invalidations (not a device frame-rate measurement).
+- When a shared shader is replaced, former borrowers that no longer match rebuild their private gradient instead of becoming blank.
+- Scroll-offset canvas compositing restores the saved canvas even if drawing throws. Added host policy and device clock lifecycle tests.
+
 ## [2.1.0] - 2026-12-21
 
 ### Added

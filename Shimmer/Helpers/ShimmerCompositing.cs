@@ -76,8 +76,14 @@ internal static class ShimmerCompositing
         }
 
         int saveCount = canvas.Save();
-        canvas.Translate(scrollX, scrollY);
-        shimmerDrawable.Draw(canvas);
-        canvas.RestoreToCount(saveCount);
+        try
+        {
+            canvas.Translate(scrollX, scrollY);
+            shimmerDrawable.Draw(canvas);
+        }
+        finally
+        {
+            canvas.RestoreToCount(saveCount);
+        }
     }
 }

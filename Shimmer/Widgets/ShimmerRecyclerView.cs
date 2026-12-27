@@ -208,6 +208,8 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
             if (!_activeHosts.Contains(host))
             {
                 _activeHosts.Add(host);
+                drawable.LoadingStateChanged += OnHostActivityChanged;
+                drawable.HostVisibilityChanged += OnHostActivityChanged;
             }
         }
 
@@ -227,10 +229,12 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
 
         if (view is IShimmerHost host)
         {
-            _activeHosts.Remove(host);
-            if (!host.IsHostDisposed && !host.ShimmerDrawable.IsDisposed)
+            if (_activeHosts.Remove(host) && !host.IsHostDisposed && !host.ShimmerDrawable.IsDisposed)
             {
-                host.ShimmerDrawable.IsExternallyDriven = false;
+                var drawable = host.ShimmerDrawable;
+                drawable.LoadingStateChanged -= OnHostActivityChanged;
+                drawable.HostVisibilityChanged -= OnHostActivityChanged;
+                drawable.IsExternallyDriven = false;
             }
         }
 
@@ -249,9 +253,12 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
         for (int i = 0; i < _activeHosts.Count; i++)
         {
             var host = _activeHosts[i];
-            if (!teardown && !host.IsHostDisposed && !host.ShimmerDrawable.IsDisposed)
+            if (!host.IsHostDisposed && !host.ShimmerDrawable.IsDisposed)
             {
-                host.ShimmerDrawable.IsExternallyDriven = false;
+                var drawable = host.ShimmerDrawable;
+                drawable.LoadingStateChanged -= OnHostActivityChanged;
+                drawable.HostVisibilityChanged -= OnHostActivityChanged;
+                if (!teardown) drawable.IsExternallyDriven = false;
             }
         }
         _activeHosts.Clear();
@@ -285,11 +292,23 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
         }
     }
 
+    private void OnHostActivityChanged(object? sender, EventArgs e) => UpdateClockState();
+
+    private bool HasClockParticipant()
+    {
+        for (int i = 0; i < _activeHosts.Count; i++)
+        {
+            var host = _activeHosts[i];
+            if (!host.IsHostDisposed && host.ShimmerDrawable.IsClockParticipant) return true;
+        }
+        return false;
+    }
+
     private void UpdateClockState()
     {
         if (_disposed) return;
 
-        bool shouldRun = IsLoading && _activeHosts.Count > 0 && IsAttachedToWindow && IsShown && _windowFocused;
+        bool shouldRun = IsLoading && IsAttachedToWindow && IsShown && _windowFocused && HasClockParticipant();
         if (shouldRun)
         {
             if (_clockAnimator == null)
@@ -319,6 +338,7 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
             var host = _activeHosts[i];
             if (host.IsHostDisposed) continue;
             var drawable = host.ShimmerDrawable;
+            if (!drawable.IsClockParticipant) continue;
             if (!drawable.IsExternallyDriven)
             {
                 drawable.IsExternallyDriven = true;

@@ -115,8 +115,12 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             field = value;
             if (!field) Stop();
             else if (IsLoading && AutoStart) Start();
+            HostVisibilityChanged?.Invoke(this, EventArgs.Empty);
         }
     } = true;
+
+    internal event EventHandler? HostVisibilityChanged;
+    internal bool IsClockParticipant => ShimmerMath.IsClockParticipant(IsLoading, HostVisible, _disposed);
 
     /// <summary>
     /// Gets or sets whether this shimmer is animated by an external clock (e.g., ShimmerGroup).
@@ -172,10 +176,12 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         get => field;
         set
         {
+            float previous = field;
             field = float.IsFinite(value) ? Math.Max(value, 0f) : 0f;
-            // Nothing is drawn while not loading (see ShimmerCompositing), so a group ticking a
-            // content-state child at 60fps shouldn't force it to redraw.
-            if (IsLoading && !_disposed) InvalidateSelf();
+            // Keep the public progress even during delay, but don't redraw identical delay frames.
+            // Appearance and alpha setters independently invalidate when their state changes.
+            if (IsLoading && !_disposed && ShimmerMath.ProgressChangesPixels(previous, field))
+                InvalidateSelf();
         }
     }
 
@@ -568,13 +574,14 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
     internal void ClearSharedShader()
     {
-        if (!_usingSharedShader) return;
+        if (_disposed) return;
+        // A group replacing its shared shader first detaches every borrower. A child that
+        // no longer matches is already marked unshared but still has no private shader.
+        if (!_usingSharedShader && (_shader is not null || _width <= 0 || _height <= 0)) return;
 
         _usingSharedShader = false;
         _sharedMatrixApplied = false;
         _sharedShader = null;
-        if (_disposed) return;
-
         UpdateShader();
         InvalidateSelf();
     }
@@ -934,7 +941,11 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             _disposed = true;
             _animatorRunning = false;
             _isReversedIteration = false;
+            // A host may be disposed before its parent's removal callback. Wake the shared
+            // clock's activity check while subscriptions still exist so it can become idle.
+            HostVisibilityChanged?.Invoke(this, EventArgs.Empty);
             LoadingStateChanged = null;
+            HostVisibilityChanged = null;
             AppearanceChanged = null;
 
             if (_valueAnimator != null)

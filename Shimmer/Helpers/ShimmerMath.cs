@@ -7,6 +7,15 @@ namespace Shimmer.NET.Helpers;
 /// </summary>
 internal static class ShimmerMath
 {
+    // Hidden/paused hosts and Content/Error widgets never need clock ticks.
+    internal static bool IsClockParticipant(bool isLoading, bool hostVisible, bool isDisposed)
+        => isLoading && hostVisible && !isDisposed;
+
+    // The drawable renders a constant delay frame (transparent overlay or the mask's base).
+    // Entering/leaving the delay must redraw once, but repeated ticks inside it are identical.
+    internal static bool ProgressChangesPixels(float previous, float next)
+        => previous != next && !(previous > 1f && next > 1f);
+
     internal static float StaggeredProgress(float progress, int index, float stagger, float range)
     {
         if (!float.IsFinite(progress) || !float.IsFinite(stagger) || !float.IsFinite(range) || range <= 0f)

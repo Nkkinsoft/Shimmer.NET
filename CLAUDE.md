@@ -8,11 +8,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project layout — read this before touching build files
 
-The repo root solution is `Shimmer.NET.slnx` (migrated from the old `Shimmer.NET.sln` via `dotnet sln migrate`; the `.sln` is deleted — don't recreate it), which wires together exactly two projects:
-- `Shimmer/Shimmer.csproj` — the library. `TargetFrameworks`: `net10.0-android36.0;net11.0-android37.0`. `PackageId`: `Shimmer.NET`, currently version 2.0.1. This is the project actually built/packed and the one README examples refer to.
+The repo root solution is `Shimmer.NET.slnx` (migrated from the old `Shimmer.NET.sln` via `dotnet sln migrate`; the `.sln` is deleted — don't recreate it), which wires together the library, sample and host-test projects:
+- `Shimmer/Shimmer.csproj` — the library. `TargetFrameworks`: `net10.0-android36.0;net11.0-android37.0`. `PackageId`: `Shimmer.NET`, currently version 2.1.0 (published baseline). This is the project actually built/packed and the one README examples refer to.
+- `Shimmer.Tests/Shimmer.Tests.csproj` — pure C# host checks on .NET 10 and 11.
 - `Shimmer.Sample/Shimmer.Sample.csproj` — the demo Android app (`OutputType=Exe`), building `net11.0-android` (minimum API 24, same as the library). It references the library via `ProjectReference` to `..\Shimmer\Shimmer.csproj`.
 
-(A previous pass through this repo removed several stale duplicate project/solution files that used to live alongside these — a second `Com.Nkkinsoft.Shimmer.csproj`/`.slnx` under `Shimmer/`, an unreferenced `Shimmer.Sample/Shimmer/` folder with its own csproj, two redundant `.sln` files under `Shimmer.Sample/`, and (in a later pass) an unrelated nested git repo named `Shimmer.NET/` that had been checked out at the repo root. If something like that reappears, it's not part of the real build graph — only the two projects above are.)
+(A previous pass through this repo removed several stale duplicate project/solution files that used to live alongside these — a second `Com.Nkkinsoft.Shimmer.csproj`/`.slnx` under `Shimmer/`, an unreferenced `Shimmer.Sample/Shimmer/` folder with its own csproj, two redundant `.sln` files under `Shimmer.Sample/`, and (in a later pass) an unrelated nested git repo named `Shimmer.NET/` that had been checked out at the repo root. If something like that reappears, it's not part of the real build graph — only the three projects above are.)
 
 When asked to change library source, edit files under `Shimmer/Drawables`, `Shimmer/Widgets`, `Shimmer/Helpers`, `Shimmer/Resources` — these are picked up by `Shimmer.csproj`'s default SDK globbing (no explicit `<Compile Include>` restricting it).
 
@@ -20,7 +21,7 @@ The repository `global.json` selects the .NET 11 SDK (11.0.100, `latestFeature`)
 
 ## Build / run
 
-Requires the .NET Android workload (`dotnet workload install android`) — already installed in this environment (.NET SDK 11 preview).
+Requires the .NET Android workload (`dotnet workload install android`) — use the SDK selected by global.json.
 
 ```
 # build everything (library + sample)
@@ -36,7 +37,7 @@ dotnet build Shimmer.Sample/Shimmer.Sample.csproj -t:Run -f net11.0-android
 dotnet pack Shimmer/Shimmer.csproj -c Release
 ```
 
-There is no separate test project. Verification is the sample app (`Shimmer.Sample`), which includes an on-device self-test (`Shimmer.Sample/ShimmerSelfTest.cs`, ~150 checks incl. pixel comparisons). Deploy with `dotnet build Shimmer.Sample/Shimmer.Sample.csproj -t:Install`, then run `adb shell am start -W -n Com.Nkkinsoft.Shimmer.Sample/crc64eee2e513af60c8dc.MainActivity --ez autotest true` (keep the phone awake and the app in front) and read `adb logcat -d -s ShimmerTest:I`; `--es demo autoskeleton|shared` opens the new demos directly. Extend the self-test when adding features. Also, the sample app's gallery, which has a "gallery" of demo screens driven from `MainActivity.cs` (profile/post/grid/card/skeleton samples, a RecyclerView loading demo, a `ShimmerGroup` sync demo, a `ShimmerState` transition demo, a preset demo, and a live control panel for tweaking duration/intensity/dropoff/direction/shape/interpolator at runtime).
+Host tests live in `Shimmer.Tests` and run on .NET 10 and 11; run both before packing. Android verification additionally uses the sample app (`Shimmer.Sample`), which includes an on-device self-test (`Shimmer.Sample/ShimmerSelfTest.cs`, ~150 checks incl. pixel comparisons). Deploy with `dotnet build Shimmer.Sample/Shimmer.Sample.csproj -t:Install`, then run `adb shell am start -W -n Com.Nkkinsoft.Shimmer.Sample/crc64eee2e513af60c8dc.MainActivity --ez autotest true` (keep the phone awake and the app in front) and read `adb logcat -d -s ShimmerTest:I`; `--es demo autoskeleton|shared` opens the new demos directly. Extend the self-test when adding features. Also, the sample app's gallery, which has a "gallery" of demo screens driven from `MainActivity.cs` (profile/post/grid/card/skeleton samples, a RecyclerView loading demo, a `ShimmerGroup` sync demo, a `ShimmerState` transition demo, a preset demo, and a live control panel for tweaking duration/intensity/dropoff/direction/shape/interpolator at runtime).
 
 ## Architecture
 
@@ -73,3 +74,7 @@ Core pieces build on top of each other:
 - New XML-configurable properties need a matching `<attr>` added to `Shimmer/Resources/values/attrs.xml` inside the `ShimmerFrameLayout` `declare-styleable`, plus parsing in `ShimmerAttributeReader.Read()` — and must actually be read there and threaded through to `ShimmerDrawable`; a declared-but-unwired attr is a recurring bug class in this codebase (`shimmer_repeat_mode`, `shimmer_auto_start`, `shimmer_base_alpha`/`shimmer_highlight_alpha` all shipped inert before being wired up). Because `ShimmerFrameLayout`/`ShimmerTextView`/`ShimmerImageView` all route through the same reader now, a new attr only needs wiring in one place to reach every widget.
 - Any object wrapping a native Android/Skia peer (`Shader`, `ValueAnimator`, `Drawable`, etc.) that gets replaced rather than mutated in place must have its old instance explicitly `Dispose()`d, not just dropped — `Cancel()` on a `ValueAnimator` does not release it, and disposal isn't otherwise GC-tracked promptly on this binding layer. This has been the most common source of leaks in this codebase (`ShimmerDrawable`'s `_shader`, `ShimmerFrameLayout`'s `_stateAnimator`, `ShimmerGroup`'s missing `Dispose` override).
 - `LangVersion` is `latest` (C# 15 with the .NET 11 SDK). Keep code compiling for the `net10.0` target too: C# 15 union types need .NET 11 runtime types, so don't use them while `net10.0` is targeted. Properties whose backing storage is *only* read/written from within their own accessors (e.g. `Progress`, `IsLoading`, `Interpolator`) should use the C# 14 `field` keyword instead of a separate private field. Properties that `ApplyInitialAttributes` sets directly (`BaseColor`, `Intensity`, `Direction`, etc.) must keep an explicit private field — that method intentionally bypasses each property's setter to avoid triggering `UpdateShader()`/`ResetAnimation()` once per attribute, so `field` (which is only visible inside its own property) isn't usable there.
+
+## Current performance audit
+
+See `docs/performance-audit-2026-12-27.md` for the shared-clock lifecycle and redundant redraw work, reproducible host checks, on-device gates, and next FrameMetrics / MAUI priorities. Do not claim physical device speed or publish a new package until applicable checks pass.
