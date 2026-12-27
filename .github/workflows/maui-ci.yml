@@ -1,0 +1,54 @@
+name: MAUI preview CI
+
+on:
+  pull_request:
+    paths:
+      - 'Shimmer/**'
+      - 'Shimmer.Maui/**'
+      - 'Shimmer.Maui.Sample/**'
+      - 'Shimmer.Maui.Tests/**'
+      - '.github/workflows/maui-ci.yml'
+      - 'global.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-maui:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+          global-json-file: global.json
+      - name: Test pure wrapper policy
+        shell: pwsh
+        run: |
+          dotnet run --project Shimmer.Maui.Tests -f net10.0 -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project Shimmer.Maui.Tests -f net11.0 -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install MAUI Android workload
+        run: dotnet workload install maui-android
+      - name: Pack matching core and wrapper previews
+        shell: pwsh
+        run: |
+          $feed = Join-Path $PWD 'artifacts/maui-feed'
+          dotnet pack Shimmer/Shimmer.csproj -c Release -o $feed -p:Version=2.1.1-preview.1 -p:PackageValidationBaselineVersion=2.1.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet pack Shimmer.Maui/Shimmer.Maui.csproj -c Release -o $feed "-p:RestoreAdditionalProjectSources=$feed" -p:WarningsAsErrors=NU1608
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python Shimmer.Maui/verify-package.py $feed
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build separate MAUI sample from local packages
+        shell: pwsh
+        run: |
+          $feed = Join-Path $PWD 'artifacts/maui-feed'
+          dotnet build Shimmer.Maui.Sample/Shimmer.Maui.Sample.csproj -f net10.0-android36.0 -c Debug "-p:RestoreAdditionalProjectSources=$feed" -p:RuntimeIdentifier=android-arm64 -p:AndroidPackageFormat=apk -p:WarningsAsErrors=NU1608
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build Shimmer.Maui.Sample/Shimmer.Maui.Sample.csproj -f net11.0-android37.0 -c Release "-p:RestoreAdditionalProjectSources=$feed" -p:RuntimeIdentifier=android-arm64 -p:AndroidPackageFormat=apk -p:WarningsAsErrors=NU1608
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

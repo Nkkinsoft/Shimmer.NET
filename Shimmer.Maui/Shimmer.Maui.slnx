@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Shimmer.Maui.csproj" />
+  <Project Path="../Shimmer.Maui.Tests/Shimmer.Maui.Tests.csproj" />
+  <Project Path="../Shimmer.Maui.Sample/Shimmer.Maui.Sample.csproj">
+    <Deploy />
+  </Project>
+</Solution>
