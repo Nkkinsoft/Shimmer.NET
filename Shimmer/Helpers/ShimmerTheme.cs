@@ -108,6 +108,8 @@ internal static class ShimmerTheme
         return (new Color(baseArgb), new Color(highlightArgb), new Color(placeholderArgb));
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int BaseAttr, int HighlightAttr)> Material3AttrCache = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Attempts to resolve Material 3 surface container theme attributes
     /// (<c>colorSurfaceContainer</c> and <c>colorSurfaceContainerHighest</c>) from the host theme
@@ -124,8 +126,10 @@ internal static class ShimmerTheme
         if (resources == null || theme == null || string.IsNullOrEmpty(packageName))
             return false;
 
-        int baseAttr = resources.GetIdentifier("colorSurfaceContainer", "attr", packageName);
-        int highlightAttr = resources.GetIdentifier("colorSurfaceContainerHighest", "attr", packageName);
+        var (baseAttr, highlightAttr) = Material3AttrCache.GetOrAdd(packageName, static (pkg, res) => (
+            res.GetIdentifier("colorSurfaceContainer", "attr", pkg),
+            res.GetIdentifier("colorSurfaceContainerHighest", "attr", pkg)
+        ), resources);
         if (baseAttr == 0 || highlightAttr == 0)
             return false;
 

@@ -169,6 +169,16 @@ public static class ShimmerPresets
     /// <see cref="ShimmerFrameLayout"/>, so a single sweep crosses every tile.
     /// </summary>
     public static ShimmerFrameLayout CreateGrid(Context context, int columns = 2, int rows = 3, float tileHeightDp = 120f, float cornerRadius = DefaultCornerRadius)
+        => CreateGridCore(context, columns, rows, tileHeightDp, cornerRadius, seed: null);
+
+    /// <summary>
+    /// Creates a gallery/product-grid skeleton whose per-tile caption widths vary deterministically
+    /// from <paramref name="seed"/> (in the 40%–85% range).
+    /// </summary>
+    public static ShimmerFrameLayout CreateGrid(Context context, int columns, int rows, float tileHeightDp, float cornerRadius, int seed)
+        => CreateGridCore(context, columns, rows, tileHeightDp, cornerRadius, seed);
+
+    private static ShimmerFrameLayout CreateGridCore(Context context, int columns, int rows, float tileHeightDp, float cornerRadius, int? seed)
     {
         ValidateArguments(context, cornerRadius);
         if (columns < 1) throw new ArgumentOutOfRangeException(nameof(columns));
@@ -186,6 +196,7 @@ public static class ShimmerPresets
         int bottomMargin = Dp(density, 8);
         int captionHeight = Dp(density, 12);
 
+        int tileIndex = 0;
         for (int r = 0; r < rows; r++)
         {
             var row = new LinearLayout(context) { Orientation = Android.Widget.Orientation.Horizontal };
@@ -201,7 +212,10 @@ public static class ShimmerPresets
                 var image = new View(context) { LayoutParameters = new LinearLayout.LayoutParams(-1, tileHeight) { BottomMargin = bottomMargin } };
                 image.Background = CreatePlaceholderDrawable(placeholderColor, ShapeType.Rectangle, cornerPx);
                 tile.AddView(image);
-                AddParagraph(context, tile, placeholderColor, 1, captionHeight, cornerPx, bottomMargin, 0.6f);
+                float captionWeight = seed.HasValue
+                    ? ShimmerMath.ComputeSeededLastLineFraction(seed.Value, tileIndex++)
+                    : 0.6f;
+                AddParagraph(context, tile, placeholderColor, 1, captionHeight, cornerPx, bottomMargin, captionWeight);
 
                 row.AddView(tile);
             }

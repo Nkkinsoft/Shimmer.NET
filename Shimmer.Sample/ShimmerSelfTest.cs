@@ -632,6 +632,20 @@ public class ShimmerSelfTest
         frame.SetState(ShimmerState.Loading, false);
         await Task.Delay(200);
         Check(title.Background is GradientDrawable, "skeleton re-applied after Error -> Loading");
+
+        // Mutating the same ShimmerSkeletonOptions instance refreshes the skeleton, and DisableAutoSkeleton restores it.
+        var opts = new ShimmerSkeletonOptions { CornerRadiusDp = 4f, CircleForSquareImages = false };
+        frame.AutoSkeleton(opts);
+        var firstBg = title.Background;
+        opts.CornerRadiusDp = 12f;
+        frame.AutoSkeleton(opts);
+        Check(!ReferenceEquals(title.Background, firstBg), "mutating ShimmerSkeletonOptions refreshes active skeleton");
+
+        ShimmerFrameLayout.SetAutoSkeletonSkip(title, true);
+        Check(ShimmerFrameLayout.IsAutoSkeletonSkipped(title), "SetAutoSkeletonSkip marks view");
+        frame.DisableAutoSkeleton();
+        Check(title.Background == originalTitleBg && title.CurrentTextColor == originalTitleColor, "DisableAutoSkeleton restores content while still Loading");
+        ShimmerFrameLayout.SetAutoSkeletonSkip(title, false);
     }
 
     private class RealAdapter : RecyclerView.Adapter
@@ -676,6 +690,7 @@ public class ShimmerSelfTest
         rv.HideLoading();
         Check(ReferenceEquals(rv.GetAdapter(), real2), "double ShowLoading still restores the true original");
 
+        rv.UseSharedShader = true;
         rv.ShowLoading(ctx => ShimmerPresets.CreateMediaRow(ctx, lineCount: 2), 3);
         await Task.Delay(300);
         Check(rv.IsLoading, "factory ShowLoading sets IsLoading");
@@ -683,10 +698,18 @@ public class ShimmerSelfTest
         var visibleFrames = Enumerable.Range(0, rv.ChildCount)
             .Select(i => rv.GetChildAt(i)).OfType<ShimmerFrameLayout>().ToArray();
         Check(visibleFrames.Length > 0 && rv.IsClockRunning, "visible placeholder rows drive recycler clock");
+        Check(visibleFrames.All(f => f.ShimmerDrawable.IsUsingSharedShader), "UseSharedShader shares shader across matching recycler rows");
+        rv.Pause();
+        Check(!rv.IsClockRunning, "ShimmerRecyclerView.Pause stops shared clock");
+        rv.Resume();
+        Check(rv.IsClockRunning, "ShimmerRecyclerView.Resume restarts shared clock");
         foreach (var frame in visibleFrames) frame.Pause();
         Check(!rv.IsClockRunning, "all paused recycler placeholders stop clock");
         foreach (var frame in visibleFrames) frame.Resume();
         Check(rv.IsClockRunning, "resumed recycler placeholders restart clock");
+        _host.RemoveView(rv);
+        Check(!rv.IsClockRunning, "detaching ShimmerRecyclerView stops shared clock immediately");
+        _host.AddView(rv, new LinearLayout.LayoutParams(-1, Dp(200)));
         rv.HideLoading();
         Check(!rv.IsLoading, "HideLoading clears IsLoading");
         Check(ReferenceEquals(rv.GetAdapter(), real2), "factory ShowLoading still restores original adapter");
@@ -704,6 +727,7 @@ public class ShimmerSelfTest
         var profile = ShimmerPresets.CreateProfile(_activity);
         var post = ShimmerPresets.CreatePost(_activity, 12f);
         var list = ShimmerPresets.CreateList(_activity, 3);
+        list.ApplyPalette(ShimmerPalette.Warm);
         Eq(profile.State, ShimmerState.Loading, "CreateProfile starts Loading");
         Eq(post.State, ShimmerState.Loading, "CreatePost starts Loading");
         Eq(list.ChildCount, 3, "CreateList builds requested rows");
@@ -714,12 +738,14 @@ public class ShimmerSelfTest
         var comment = ShimmerPresets.CreateComment(_activity, 3);
         var seededComment = ShimmerPresets.CreateComment(_activity, 3, 8f, seed: 42);
         var grid = ShimmerPresets.CreateGrid(_activity, 3, 2);
+        var seededGrid = ShimmerPresets.CreateGrid(_activity, 2, 2, 100f, 8f, seed: 12);
         var mediaRow = ShimmerPresets.CreateMediaRow(_activity, 3, 72f, 8f, seed: 7);
         var mediaList = ShimmerPresets.CreateMediaList(_activity, 3, 2, 64f, 8f, seed: 99);
         var chips = ShimmerPresets.CreateChips(_activity, 4);
         Eq(comment.State, ShimmerState.Loading, "CreateComment starts Loading");
         Eq(seededComment.State, ShimmerState.Loading, "seeded CreateComment starts Loading");
         Eq(grid.State, ShimmerState.Loading, "CreateGrid starts Loading");
+        Eq(seededGrid.State, ShimmerState.Loading, "seeded CreateGrid starts Loading");
         Eq(mediaRow.State, ShimmerState.Loading, "CreateMediaRow starts Loading");
         Eq(mediaList.ChildCount, 3, "CreateMediaList builds requested rows");
         Eq(chips.State, ShimmerState.Loading, "CreateChips starts Loading");
@@ -728,6 +754,7 @@ public class ShimmerSelfTest
         Eq(((ViewGroup)gridRows.GetChildAt(0)!).ChildCount, 3, "CreateGrid builds requested columns");
         _host.AddView(comment);
         _host.AddView(grid);
+        _host.AddView(seededGrid);
         _host.AddView(mediaRow);
         _host.AddView(mediaList);
         _host.AddView(chips);

@@ -16,6 +16,23 @@ internal static class ShimmerMath
     internal static bool ProgressChangesPixels(float previous, float next)
         => previous != next && !(previous > 1f && next > 1f);
 
+    // Multiplies a color's intrinsic alpha with the drawable's external alpha (0..255).
+    internal static int CompositeAlpha(int baseAlpha, int externalAlpha)
+        => ClampAlpha((ClampAlpha(baseAlpha) * ClampAlpha(externalAlpha) + 127) / 255);
+
+    // Reuses a group-applied shader local matrix only when the drawable is still using that
+    // shared shader at origin (0,0) and drawing the exact progress that matrix was built for.
+    internal static bool ShouldReuseSharedMatrix(
+        bool usingSharedShader,
+        bool sharedMatrixApplied,
+        bool hasZeroOrigin,
+        float rawOffset,
+        float sharedMatrixProgress)
+        => usingSharedShader && sharedMatrixApplied && hasZeroOrigin && rawOffset == sharedMatrixProgress;
+
+    internal static float ClampLastLineWidthFraction(float fraction)
+        => float.IsFinite(fraction) ? Math.Clamp(fraction, 0.1f, 1f) : 0.6f;
+
     internal static float StaggeredProgress(float progress, int index, float stagger, float range)
     {
         if (!float.IsFinite(progress) || !float.IsFinite(stagger) || !float.IsFinite(range) || range <= 0f)
