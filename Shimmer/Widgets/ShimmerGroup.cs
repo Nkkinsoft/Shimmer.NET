@@ -46,6 +46,7 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
 
     private bool _useSharedShader = false;
     private bool _sharedShaderDirty = true;
+    private bool _sharedMatrixIsIdentity = false;
     private Shader? _sharedShader;
     private Appearance _sharedAppearance;
     private int _sharedWidth;
@@ -173,6 +174,59 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
     /// </summary>
     public bool IsClockRunning => !_disposed && _valueAnimator?.IsStarted == true;
 
+    /// <summary>
+    /// Applies a curated <see cref="ShimmerPalette"/> adapted to the current light or dark theme
+    /// to every tracked descendant shimmer widget in this group.
+    /// </summary>
+    public void ApplyPalette(ShimmerPalette palette)
+    {
+        var context = Context;
+        if (context == null || _disposed) return;
+        if (_childrenDirty) RebuildChildCache();
+
+        bool isDark = ShimmerTheme.IsDarkMode(context);
+        for (int i = 0; i < _trackedChildren.Count; i++)
+        {
+            var host = _trackedChildren[i];
+            if (!host.IsHostDisposed)
+                host.ShimmerDrawable.ApplyPalette(palette, isDark);
+        }
+
+        if (_useSharedShader && _staggerDelay == 0)
+        {
+            _sharedShaderDirty = true;
+            SyncSharedShader();
+        }
+    }
+
+    /// <summary>
+    /// Applies Material 3 surface container colors (<c>colorSurfaceContainer</c> /
+    /// <c>colorSurfaceContainerHighest</c>) from the host theme to every tracked descendant
+    /// shimmer widget in this group.
+    /// </summary>
+    public bool ApplyMaterial3Colors()
+    {
+        var context = Context;
+        if (context == null || _disposed) return false;
+        if (!ShimmerTheme.TryResolveMaterial3Colors(context, out var baseColor, out var highlightColor))
+            return false;
+
+        if (_childrenDirty) RebuildChildCache();
+        for (int i = 0; i < _trackedChildren.Count; i++)
+        {
+            var host = _trackedChildren[i];
+            if (!host.IsHostDisposed)
+                host.ShimmerDrawable.SetColors(baseColor, highlightColor);
+        }
+
+        if (_useSharedShader && _staggerDelay == 0)
+        {
+            _sharedShaderDirty = true;
+            SyncSharedShader();
+        }
+        return true;
+    }
+
     public void Start()
     {
         if (_disposed) return;
@@ -219,7 +273,7 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         for (int i = 0; i < _trackedChildren.Count; i++)
         {
             var host = _trackedChildren[i];
-            if (!host.IsHostDisposed && host.ShimmerDrawable.IsLoading)
+            if (!host.IsHostDisposed && host.ShimmerDrawable.IsClockParticipant)
             {
                 anyLoading = true;
                 break;
@@ -237,9 +291,20 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         EvaluateActivity();
     }
 
-    private void OnChildLoadingStateChanged(object? sender, EventArgs e) => EvaluateActivity();
+    private void OnChildActivityChanged(object? sender, EventArgs e)
+    {
+        _sharedShaderDirty = true;
+        EvaluateActivity();
+    }
 
-    private void OnChildAppearanceChanged(object? sender, EventArgs e) => _sharedShaderDirty = true;
+    private void OnChildAppearanceChanged(object? sender, EventArgs e)
+    {
+        _sharedShaderDirty = true;
+        if (!IsClockRunning && _useSharedShader && _staggerDelay == 0)
+        {
+            SyncSharedShader();
+        }
+    }
 
     private void ResetAnimation(bool createIfMissing = false)
     {
@@ -292,7 +357,8 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
 
         // When sharing a single shader without stagger, update its local matrix ONCE for all
         // matching children instead of N times per frame inside every child's Draw().
-        if (_sharedShader != null && _staggerDelay == 0)
+        bool hasSharedMatrix = _sharedShader != null && _staggerDelay == 0;
+        if (hasSharedMatrix)
         {
             UpdateSharedShaderMatrix(progress);
         }
@@ -303,11 +369,19 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
             var host = _trackedChildren[i];
             if (host.IsHostDisposed) continue;
             var drawable = host.ShimmerDrawable;
+            if (!drawable.IsClockParticipant) continue;
             if (!drawable.IsExternallyDriven)
             {
                 drawable.IsExternallyDriven = true;
             }
-            drawable.Progress = stagger > 0f ? StaggeredProgress(progress, i, stagger, _animatedRange) : progress;
+            if (hasSharedMatrix && drawable.IsUsingSharedShader)
+            {
+                drawable.SetSharedProgress(progress);
+            }
+            else
+            {
+                drawable.Progress = stagger > 0f ? StaggeredProgress(progress, i, stagger, _animatedRange) : progress;
+            }
         }
     }
 
@@ -319,11 +393,16 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         ShimmerStyle effectiveStyle = _sharedAppearance.ReduceMotion ? ShimmerStyle.Pulse : _sharedAppearance.Style;
         if (effectiveStyle != ShimmerStyle.Sweep)
         {
-            _sharedMatrix.Reset();
-            shader.SetLocalMatrix(_sharedMatrix);
+            if (!_sharedMatrixIsIdentity)
+            {
+                _sharedMatrix.Reset();
+                shader.SetLocalMatrix(_sharedMatrix);
+                _sharedMatrixIsIdentity = true;
+            }
             return;
         }
 
+        _sharedMatrixIsIdentity = false;
         float width = _sharedWidth;
         float height = _sharedHeight;
         var (dx, dy) = ShimmerMath.ComputeSweepOffset(rawOffset, width, height, (int)_sharedAppearance.Direction);
@@ -357,6 +436,7 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         _trackedChildren.Clear();
         CollectShimmerViews(this, _trackedChildren);
 
+        float stagger = (float)_staggerDelay / Math.Max(_duration, 1);
         for (int i = 0; i < _trackedChildren.Count; i++)
         {
             var child = _trackedChildren[i];
@@ -365,7 +445,11 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
             {
                 var drawable = child.ShimmerDrawable;
                 drawable.IsExternallyDriven = true;
-                drawable.LoadingStateChanged += OnChildLoadingStateChanged;
+                drawable.Progress = stagger > 0f
+                    ? StaggeredProgress(_lastProgress, i, stagger, _animatedRange)
+                    : _lastProgress;
+                drawable.LoadingStateChanged += OnChildActivityChanged;
+                drawable.HostVisibilityChanged += OnChildActivityChanged;
                 drawable.AppearanceChanged += OnChildAppearanceChanged;
             }
         }
@@ -388,7 +472,8 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         var drawable = child.ShimmerDrawable;
         if (drawable.IsDisposed) return;
 
-        drawable.LoadingStateChanged -= OnChildLoadingStateChanged;
+        drawable.LoadingStateChanged -= OnChildActivityChanged;
+        drawable.HostVisibilityChanged -= OnChildActivityChanged;
         drawable.AppearanceChanged -= OnChildAppearanceChanged;
 
         if (teardown)
@@ -431,7 +516,11 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         for (int i = 0; i < _trackedChildren.Count; i++)
         {
             var child = _trackedChildren[i];
-            if (!child.IsHostDisposed && child.HostWidth > 0 && child.HostHeight > 0)
+            if (!child.IsHostDisposed
+                && child.ShimmerDrawable.IsClockParticipant
+                && child.ShimmerDrawable.HasZeroOrigin
+                && child.HostWidth > 0
+                && child.HostHeight > 0)
             {
                 reference = child;
                 break;
@@ -469,6 +558,7 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
             _sharedWidth = refWidth;
             _sharedHeight = refHeight;
             _sharedAppearance = refAppearance;
+            _sharedMatrixIsIdentity = false;
             UpdateSharedShaderMatrix(_lastProgress);
         }
 
@@ -477,9 +567,13 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
             var child = _trackedChildren[i];
             if (child.IsHostDisposed) continue;
             var drawable = child.ShimmerDrawable;
-            if (child.HostWidth == _sharedWidth && child.HostHeight == _sharedHeight && Appearance.From(drawable) == _sharedAppearance)
+            if (drawable.IsClockParticipant
+                && drawable.HasZeroOrigin
+                && child.HostWidth == _sharedWidth
+                && child.HostHeight == _sharedHeight
+                && Appearance.From(drawable) == _sharedAppearance)
             {
-                drawable.SetSharedShader(_sharedShader!, matrixManagedExternally: true);
+                drawable.SetSharedShader(_sharedShader!, matrixManagedExternally: true, appliedProgress: _lastProgress);
             }
             else
             {
@@ -497,6 +591,7 @@ public class ShimmerGroup : LinearLayout, ValueAnimator.IAnimatorUpdateListener
         }
         _sharedShader?.Dispose();
         _sharedShader = null;
+        _sharedMatrixIsIdentity = false;
     }
 
     private static void CollectShimmerViews(ViewGroup root, List<IShimmerHost> result)

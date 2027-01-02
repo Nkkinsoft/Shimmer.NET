@@ -136,8 +136,7 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
         if (!ShimmerTheme.TryResolveMaterial3Colors(context, out var baseColor, out var highlightColor))
             return false;
 
-        _shimmerDrawable.BaseColor = baseColor;
-        _shimmerDrawable.HighlightColor = highlightColor;
+        _shimmerDrawable.SetColors(baseColor, highlightColor);
         return true;
     }
 
@@ -294,10 +293,13 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
                     EnterAutoSkeleton();
                 }
 
+                // If the shimmer was not currently visible (e.g. first Content -> Loading switch),
+                // start the fade-in from 0 instead of the drawable's initial default alpha of 255.
+                int currentAlpha = _shimmerDrawable.IsLoading ? _shimmerDrawable.Alpha : 0;
                 _shimmerDrawable.IsLoading = true;
-                int currentAlpha = _shimmerDrawable.Alpha;
                 if (animate && currentAlpha < 255)
                 {
+                    _shimmerDrawable.SetAlpha(currentAlpha);
                     StartAlphaTransition(currentAlpha, 255, duration, onEnd: null);
                 }
                 else
@@ -377,8 +379,23 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
 
     private bool _autoSkeletonEnabled;
     private bool _autoSkeletonActive;
-    private ShimmerSkeletonOptions _autoSkeletonOptions = DefaultSkeletonOptions;
+    private SkeletonConfig _autoSkeletonConfig = SkeletonConfig.From(DefaultSkeletonOptions);
     private readonly Dictionary<View, SkeletonBackup> _autoSkeletonBackups = new();
+
+    private readonly record struct SkeletonConfig(
+        float CornerRadiusDp,
+        Color? PlaceholderColor,
+        bool CircleForSquareImages,
+        bool MultiLineTextPlaceholders,
+        float LastLineWidthFraction)
+    {
+        public static SkeletonConfig From(ShimmerSkeletonOptions options) => new(
+            options.CornerRadiusDp,
+            options.PlaceholderColor,
+            options.CircleForSquareImages,
+            options.MultiLineTextPlaceholders,
+            ShimmerMath.ClampLastLineWidthFraction(options.LastLineWidthFraction));
+    }
 
     private readonly record struct SkeletonBackup(
         Drawable? Background,
@@ -386,6 +403,7 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
         ColorStateList? TextColors,
         ColorStateList? HintTextColors,
         Drawable?[]? CompoundDrawables,
+        bool CompoundDrawablesAreRelative,
         Drawable Placeholder);
 
     /// <summary>
@@ -409,8 +427,9 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
         if (!float.IsFinite(options.CornerRadiusDp) || options.CornerRadiusDp < 0f)
             throw new ArgumentOutOfRangeException(nameof(options));
 
-        bool optionsChanged = !ReferenceEquals(_autoSkeletonOptions, options);
-        _autoSkeletonOptions = options;
+        var snapshot = SkeletonConfig.From(options);
+        bool optionsChanged = _autoSkeletonConfig != snapshot;
+        _autoSkeletonConfig = snapshot;
         if (_autoSkeletonEnabled && !optionsChanged) return;
 
         _autoSkeletonEnabled = true;
@@ -425,6 +444,20 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
             {
                 EnterAutoSkeleton();
             }
+        }
+    }
+
+    /// <summary>
+    /// Disables automatic skeleton generation and immediately restores any active skeleton
+    /// placeholders back to the real views.
+    /// </summary>
+    public void DisableAutoSkeleton()
+    {
+        if (_disposed) return;
+        _autoSkeletonEnabled = false;
+        if (_autoSkeletonActive)
+        {
+            ExitAutoSkeleton();
         }
     }
 
@@ -458,13 +491,13 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
         var context = Context;
         if (context == null) return;
 
-        var options = _autoSkeletonOptions;
-        Color placeholderColor = options.PlaceholderColor ?? ShimmerTheme.GetPlaceholderColor(context);
-        float cornerRadiusPx = ShimmerTheme.Dp(context, options.CornerRadiusDp);
-        ApplyAutoSkeletonCore(root, placeholderColor, cornerRadiusPx, options);
+        var config = _autoSkeletonConfig;
+        Color placeholderColor = config.PlaceholderColor ?? ShimmerTheme.GetPlaceholderColor(context);
+        float cornerRadiusPx = ShimmerTheme.Dp(context, config.CornerRadiusDp);
+        ApplyAutoSkeletonCore(root, placeholderColor, cornerRadiusPx, config);
     }
 
-    private void ApplyAutoSkeletonCore(ViewGroup root, Color placeholderColor, float cornerRadiusPx, ShimmerSkeletonOptions options)
+    private void ApplyAutoSkeletonCore(ViewGroup root, Color placeholderColor, float cornerRadiusPx, SkeletonConfig config)
     {
         for (int i = 0; i < root.ChildCount; i++)
         {
@@ -476,37 +509,53 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
             {
                 if (_autoSkeletonBackups.ContainsKey(textView)) continue;
 
-                Drawable placeholder = CreateTextPlaceholder(textView, placeholderColor, cornerRadiusPx, options);
-                var compound = textView.GetCompoundDrawablesRelative();
-                bool hasCompound = compound != null && (compound[0] != null || compound[1] != null || compound[2] != null || compound[3] != null);
+                Drawable placeholder = CreateTextPlaceholder(textView, placeholderColor, cornerRadiusPx, config);
+                var relative = textView.GetCompoundDrawablesRelative();
+                bool useRelative = relative is { Length: 4 } && (relative[0] != null || relative[2] != null);
+                Drawable?[]? compoundToSave = null;
+                if (useRelative)
+                {
+                    compoundToSave = relative;
+                }
+                else
+                {
+                    var absolute = textView.GetCompoundDrawables();
+                    if (absolute is { Length: 4 } && (absolute[0] != null || absolute[1] != null || absolute[2] != null || absolute[3] != null))
+                    {
+                        compoundToSave = absolute;
+                    }
+                }
 
                 _autoSkeletonBackups[textView] = new SkeletonBackup(
                     textView.Background,
                     null,
                     textView.TextColors,
                     textView.HintTextColors,
-                    hasCompound ? compound : null,
+                    compoundToSave,
+                    useRelative,
                     placeholder);
 
                 textView.Background = placeholder;
                 textView.SetTextColor(Color.Transparent);
                 textView.SetHintTextColor(Color.Transparent);
-                if (hasCompound)
+                if (compoundToSave != null)
                 {
-                    textView.SetCompoundDrawablesRelative(null, null, null, null);
+                    if (useRelative) textView.SetCompoundDrawablesRelative(null, null, null, null);
+                    else textView.SetCompoundDrawables(null, null, null, null);
                 }
             }
             else if (child is ImageView imageView)
             {
                 if (_autoSkeletonBackups.ContainsKey(imageView)) continue;
 
-                Drawable placeholder = CreateImagePlaceholder(imageView, placeholderColor, cornerRadiusPx, options);
+                Drawable placeholder = CreateImagePlaceholder(imageView, placeholderColor, cornerRadiusPx, config);
                 _autoSkeletonBackups[imageView] = new SkeletonBackup(
                     imageView.Background,
                     imageView.Drawable,
                     null,
                     null,
                     null,
+                    false,
                     placeholder);
 
                 imageView.Background = placeholder;
@@ -514,14 +563,14 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
             }
             else if (child is ViewGroup group)
             {
-                ApplyAutoSkeletonCore(group, placeholderColor, cornerRadiusPx, options);
+                ApplyAutoSkeletonCore(group, placeholderColor, cornerRadiusPx, config);
             }
         }
     }
 
-    private static Drawable CreateTextPlaceholder(TextView textView, Color placeholderColor, float cornerRadiusPx, ShimmerSkeletonOptions options)
+    private static Drawable CreateTextPlaceholder(TextView textView, Color placeholderColor, float cornerRadiusPx, SkeletonConfig config)
     {
-        if (options.MultiLineTextPlaceholders)
+        if (config.MultiLineTextPlaceholders)
         {
             int lines = InferTextLineCount(textView);
             if (lines > 1)
@@ -531,7 +580,7 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
                     lines,
                     cornerRadiusPx,
                     textView.TextSize,
-                    options.LastLineWidthFraction);
+                    config.LastLineWidthFraction);
             }
         }
 
@@ -547,10 +596,10 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
         return 1;
     }
 
-    private static GradientDrawable CreateImagePlaceholder(ImageView imageView, Color placeholderColor, float cornerRadiusPx, ShimmerSkeletonOptions options)
+    private static GradientDrawable CreateImagePlaceholder(ImageView imageView, Color placeholderColor, float cornerRadiusPx, SkeletonConfig config)
     {
         bool isCircle = false;
-        if (options.CircleForSquareImages)
+        if (config.CircleForSquareImages)
         {
             if (imageView.Width > 0 && imageView.Width == imageView.Height)
             {
@@ -603,7 +652,17 @@ public class ShimmerFrameLayout : FrameLayout, IShimmerHost
             }
             if (backup.CompoundDrawables is { Length: 4 } d)
             {
-                textView.SetCompoundDrawablesRelative(d[0], d[1], d[2], d[3]);
+                var current = backup.CompoundDrawablesAreRelative
+                    ? textView.GetCompoundDrawablesRelative()
+                    : textView.GetCompoundDrawables();
+                bool stillEmpty = current == null || (current[0] == null && current[1] == null && current[2] == null && current[3] == null);
+                if (stillEmpty)
+                {
+                    if (backup.CompoundDrawablesAreRelative)
+                        textView.SetCompoundDrawablesRelative(d[0], d[1], d[2], d[3]);
+                    else
+                        textView.SetCompoundDrawables(d[0], d[1], d[2], d[3]);
+                }
             }
         }
         else if (view is ImageView imageView)

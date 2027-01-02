@@ -1,5 +1,6 @@
 using Android.Animation;
 using Android.Content;
+using Android.Graphics;
 using Android.Runtime;
 using Android.Util;
 using Android.Views;
@@ -19,6 +20,7 @@ namespace Shimmer.NET.Widgets;
 [Register("shimmer.net.widgets.ShimmerRecyclerView")]
 public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateListener
 {
+    private readonly Matrix _sharedMatrix = new();
     private Adapter? _originalAdapter;
     private ShimmerAdapter? _shimmerAdapter;
     private ValueAnimator? _clockAnimator;
@@ -26,11 +28,22 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
     private long _repeatDelay = 0L;
     private long _staggerDelay = 0L;
     private float _animatedRange = 1f;
+    private float _lastProgress = 0f;
+    private bool _isAttached;
+    private bool _userPaused;
     private bool _windowFocused = true;
+    private bool _useSharedShader = false;
+    private bool _sharedShaderDirty = true;
+    private bool _sharedMatrixIsIdentity = false;
+    private Shader? _sharedShader;
+    private Appearance _sharedAppearance;
+    private int _sharedWidth;
+    private int _sharedHeight;
     private bool _disposed;
 
-    // Active placeholder shimmer hosts currently attached to this RecyclerView.
-    private readonly List<IShimmerHost> _activeHosts = new();
+    // Active placeholder rows currently attached to this RecyclerView, tracked per ViewHolder so
+    // stagger offsets follow BindingAdapterPosition instead of attach/recycle list order.
+    private readonly List<TrackedRow> _activeRows = new();
 
     public ShimmerRecyclerView(Context context) : base(context) { Init(null, 0); }
     public ShimmerRecyclerView(Context context, IAttributeSet attrs) : base(context, attrs) { Init(attrs, 0); }
@@ -48,6 +61,7 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
         _duration = ShimmerMath.NormalizeDuration(cfg.Duration);
         _repeatDelay = ShimmerMath.NormalizeRepeatDelay(cfg.RepeatDelay);
         _staggerDelay = ShimmerMath.NormalizeRepeatDelay(cfg.StaggerDelay);
+        _useSharedShader = cfg.UseSharedShader;
         _animatedRange = ShimmerMath.ComputeAnimatedRange(_duration, _repeatDelay);
     }
 
@@ -60,6 +74,25 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
     /// Gets whether the shared placeholder clock is currently running.
     /// </summary>
     public bool IsClockRunning => !_disposed && _clockAnimator?.IsStarted == true;
+
+    /// <summary>
+    /// Temporarily pauses the shared placeholder clock without replacing the loading adapter.
+    /// Call from Activity/Fragment lifecycle callbacks (e.g. <c>OnPause</c>).
+    /// </summary>
+    public void Pause()
+    {
+        _userPaused = true;
+        UpdateClockState();
+    }
+
+    /// <summary>
+    /// Resumes the shared placeholder clock previously stopped by <see cref="Pause"/>.
+    /// </summary>
+    public void Resume()
+    {
+        _userPaused = false;
+        UpdateClockState();
+    }
 
     /// <summary>
     /// Gets or sets the shared sweep duration in milliseconds for placeholder rows.
@@ -93,12 +126,49 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
 
     /// <summary>
     /// Gets or sets an optional per-row phase offset in milliseconds for a cascading ripple across
-    /// visible placeholder rows. 0 keeps all visible rows perfectly synchronized.
+    /// visible placeholder rows (indexed by adapter position). 0 keeps all visible rows perfectly
+    /// synchronized. Staggered rows each need their own shader matrix, so
+    /// <see cref="UseSharedShader"/> has no effect while this is above 0.
     /// </summary>
     public long StaggerDelay
     {
         get => _staggerDelay;
-        set => _staggerDelay = ShimmerMath.NormalizeRepeatDelay(value);
+        set
+        {
+            long stagger = ShimmerMath.NormalizeRepeatDelay(value);
+            if (_staggerDelay == stagger) return;
+            _staggerDelay = stagger;
+            if (!_useSharedShader) return;
+            if (stagger > 0) ReleaseSharedShader();
+            else
+            {
+                _sharedShaderDirty = true;
+                SyncSharedShader();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets whether placeholder shimmer widgets with identical size and appearance share
+    /// a single gradient shader and once-per-frame local matrix instead of allocating one per row.
+    /// </summary>
+    public bool UseSharedShader
+    {
+        get => _useSharedShader;
+        set
+        {
+            if (_useSharedShader == value) return;
+            _useSharedShader = value;
+            if (value)
+            {
+                _sharedShaderDirty = true;
+                SyncSharedShader();
+            }
+            else
+            {
+                ReleaseSharedShader();
+            }
+        }
     }
 
     /// <summary>
@@ -184,20 +254,65 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
         UpdateClockState();
     }
 
-    private void AttachPlaceholderView(View itemView)
+    private void AttachPlaceholderHolder(ViewHolder holder)
     {
         if (_disposed) return;
-        CollectAndRegisterHosts(itemView);
+
+        TrackedRow? row = null;
+        for (int i = 0; i < _activeRows.Count; i++)
+        {
+            if (ReferenceEquals(_activeRows[i].Holder, holder))
+            {
+                row = _activeRows[i];
+                break;
+            }
+        }
+
+        if (row == null)
+        {
+            row = new TrackedRow(holder);
+            _activeRows.Add(row);
+        }
+
+        int rowIndex = GetRowPosition(holder, _activeRows.Count - 1);
+        float stagger = (float)_staggerDelay / Math.Max(_duration, 1);
+        float initialProgress = stagger > 0f
+            ? ShimmerMath.StaggeredProgress(_lastProgress, rowIndex, stagger, _animatedRange)
+            : _lastProgress;
+
+        CollectAndRegisterHosts(holder.ItemView, row.Hosts, initialProgress);
+        _sharedShaderDirty = true;
+        if (_useSharedShader && _staggerDelay == 0)
+        {
+            SyncSharedShader();
+        }
         UpdateClockState();
     }
 
-    private void DetachPlaceholderView(View itemView)
+    private void DetachPlaceholderHolder(ViewHolder holder)
     {
-        UnregisterHosts(itemView);
+        for (int i = _activeRows.Count - 1; i >= 0; i--)
+        {
+            if (!ReferenceEquals(_activeRows[i].Holder, holder)) continue;
+
+            var hosts = _activeRows[i].Hosts;
+            for (int j = 0; j < hosts.Count; j++)
+            {
+                DetachTrackedHost(hosts[j]);
+            }
+            _activeRows.RemoveAt(i);
+            break;
+        }
+
+        _sharedShaderDirty = true;
+        if (_useSharedShader && _staggerDelay == 0)
+        {
+            SyncSharedShader();
+        }
         UpdateClockState();
     }
 
-    private void CollectAndRegisterHosts(View view)
+    private void CollectAndRegisterHosts(View view, List<IShimmerHost> rowHosts, float initialProgress)
     {
         if (view is ShimmerGroup) return;
 
@@ -205,9 +320,13 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
         {
             var drawable = host.ShimmerDrawable;
             drawable.IsExternallyDriven = true;
-            if (!_activeHosts.Contains(host))
+            drawable.Progress = initialProgress;
+            if (!rowHosts.Contains(host))
             {
-                _activeHosts.Add(host);
+                rowHosts.Add(host);
+                drawable.LoadingStateChanged += OnHostActivityChanged;
+                drawable.HostVisibilityChanged += OnHostActivityChanged;
+                drawable.AppearanceChanged += OnHostAppearanceChanged;
             }
         }
 
@@ -216,45 +335,41 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
             for (int i = 0; i < group.ChildCount; i++)
             {
                 var child = group.GetChildAt(i);
-                if (child != null) CollectAndRegisterHosts(child);
+                if (child != null) CollectAndRegisterHosts(child, rowHosts, initialProgress);
             }
         }
     }
 
-    private void UnregisterHosts(View view)
+    private void DetachTrackedHost(IShimmerHost host)
     {
-        if (view is ShimmerGroup) return;
+        if (host.IsHostDisposed) return;
+        var drawable = host.ShimmerDrawable;
+        if (drawable.IsDisposed) return;
 
-        if (view is IShimmerHost host)
-        {
-            _activeHosts.Remove(host);
-            if (!host.IsHostDisposed && !host.ShimmerDrawable.IsDisposed)
-            {
-                host.ShimmerDrawable.IsExternallyDriven = false;
-            }
-        }
-
-        if (view is ViewGroup group)
-        {
-            for (int i = 0; i < group.ChildCount; i++)
-            {
-                var child = group.GetChildAt(i);
-                if (child != null) UnregisterHosts(child);
-            }
-        }
+        drawable.LoadingStateChanged -= OnHostActivityChanged;
+        drawable.HostVisibilityChanged -= OnHostActivityChanged;
+        drawable.AppearanceChanged -= OnHostAppearanceChanged;
+        // Placeholder views belong exclusively to our private ShimmerAdapter and are recycled
+        // or discarded; keep IsExternallyDriven = true so detaching never spins up throwaway
+        // per-row ValueAnimators during scrolling or adapter swaps.
+        drawable.DetachSharedShader();
     }
 
-    private void ReleaseAllActiveHosts(bool teardown = false)
+    private void ReleaseAllActiveHosts()
     {
-        for (int i = 0; i < _activeHosts.Count; i++)
+        for (int r = 0; r < _activeRows.Count; r++)
         {
-            var host = _activeHosts[i];
-            if (!teardown && !host.IsHostDisposed && !host.ShimmerDrawable.IsDisposed)
+            var hosts = _activeRows[r].Hosts;
+            for (int i = 0; i < hosts.Count; i++)
             {
-                host.ShimmerDrawable.IsExternallyDriven = false;
+                DetachTrackedHost(hosts[i]);
             }
         }
-        _activeHosts.Clear();
+        _activeRows.Clear();
+        _sharedShader?.Dispose();
+        _sharedShader = null;
+        _sharedMatrixIsIdentity = false;
+        _sharedShaderDirty = true;
     }
 
     private void ResetClock(bool createIfMissing = false)
@@ -285,11 +400,40 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
         }
     }
 
+    private void OnHostActivityChanged(object? sender, EventArgs e)
+    {
+        _sharedShaderDirty = true;
+        UpdateClockState();
+    }
+
+    private void OnHostAppearanceChanged(object? sender, EventArgs e)
+    {
+        _sharedShaderDirty = true;
+        if (!IsClockRunning && _useSharedShader && _staggerDelay == 0)
+        {
+            SyncSharedShader();
+        }
+    }
+
+    private bool HasClockParticipant()
+    {
+        for (int r = 0; r < _activeRows.Count; r++)
+        {
+            var hosts = _activeRows[r].Hosts;
+            for (int i = 0; i < hosts.Count; i++)
+            {
+                var host = hosts[i];
+                if (!host.IsHostDisposed && host.ShimmerDrawable.IsClockParticipant) return true;
+            }
+        }
+        return false;
+    }
+
     private void UpdateClockState()
     {
         if (_disposed) return;
 
-        bool shouldRun = IsLoading && _activeHosts.Count > 0 && IsAttachedToWindow && IsShown && _windowFocused;
+        bool shouldRun = !_userPaused && IsLoading && _isAttached && IsShown && _windowFocused && HasClockParticipant();
         if (shouldRun)
         {
             if (_clockAnimator == null)
@@ -307,31 +451,219 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
         }
     }
 
+    private static int GetRowPosition(ViewHolder holder, int fallbackIndex)
+    {
+        int pos = holder.BindingAdapterPosition;
+        if (pos < 0) pos = holder.LayoutPosition;
+        return pos >= 0 ? pos : fallbackIndex;
+    }
+
     public void OnAnimationUpdate(ValueAnimator animation)
     {
-        if (_disposed || _activeHosts.Count == 0) return;
+        if (_disposed || _activeRows.Count == 0) return;
+
+        if (_useSharedShader && _staggerDelay == 0 && _sharedShaderDirty)
+        {
+            SyncSharedShader();
+        }
 
         float progress = animation.AnimatedFraction * _animatedRange;
+        _lastProgress = progress;
+
+        bool hasSharedMatrix = _sharedShader != null && _staggerDelay == 0;
+        if (hasSharedMatrix)
+        {
+            UpdateSharedShaderMatrix(progress);
+        }
+
         float stagger = (float)_staggerDelay / Math.Max(_duration, 1);
 
-        for (int i = 0; i < _activeHosts.Count; i++)
+        for (int r = 0; r < _activeRows.Count; r++)
         {
-            var host = _activeHosts[i];
-            if (host.IsHostDisposed) continue;
-            var drawable = host.ShimmerDrawable;
-            if (!drawable.IsExternallyDriven)
-            {
-                drawable.IsExternallyDriven = true;
-            }
-            drawable.Progress = stagger > 0f
-                ? ShimmerMath.StaggeredProgress(progress, i, stagger, _animatedRange)
+            var row = _activeRows[r];
+            float rowProgress = stagger > 0f
+                ? ShimmerMath.StaggeredProgress(progress, GetRowPosition(row.Holder, r), stagger, _animatedRange)
                 : progress;
+
+            var hosts = row.Hosts;
+            for (int i = 0; i < hosts.Count; i++)
+            {
+                var host = hosts[i];
+                if (host.IsHostDisposed) continue;
+                var drawable = host.ShimmerDrawable;
+                if (!drawable.IsClockParticipant) continue;
+                if (!drawable.IsExternallyDriven)
+                {
+                    drawable.IsExternallyDriven = true;
+                }
+                if (hasSharedMatrix && drawable.IsUsingSharedShader)
+                {
+                    drawable.SetSharedProgress(progress);
+                }
+                else
+                {
+                    drawable.Progress = rowProgress;
+                }
+            }
         }
+    }
+
+    private readonly record struct Appearance(
+        int BaseColor, int HighlightColor, float Intensity, float Dropoff,
+        ShimmerShape Shape, ShimmerStyle Style, bool UseMask, bool MaskUsesBaseColor,
+        float Angle, ShimmerDirection Direction, bool ReduceMotion)
+    {
+        public static Appearance From(ShimmerDrawable d) => new(
+            d.BaseColor.ToArgb(), d.HighlightColor.ToArgb(), d.Intensity, d.Dropoff,
+            d.Shape, d.Style, d.UseMask, d.MaskUsesBaseColor, d.Angle, d.ResolvedDirection, d.ReduceMotion);
+    }
+
+    private void SyncSharedShader()
+    {
+        _sharedShaderDirty = false;
+        if (_disposed) return;
+
+        if (!_useSharedShader || _staggerDelay > 0)
+        {
+            ReleaseSharedShader();
+            return;
+        }
+
+        IShimmerHost? reference = null;
+        for (int r = 0; r < _activeRows.Count && reference == null; r++)
+        {
+            var hosts = _activeRows[r].Hosts;
+            for (int i = 0; i < hosts.Count; i++)
+            {
+                var host = hosts[i];
+                if (!host.IsHostDisposed
+                    && host.ShimmerDrawable.IsClockParticipant
+                    && host.ShimmerDrawable.HasZeroOrigin
+                    && host.HostWidth > 0
+                    && host.HostHeight > 0)
+                {
+                    reference = host;
+                    break;
+                }
+            }
+        }
+
+        if (reference == null)
+        {
+            ReleaseSharedShader();
+            return;
+        }
+
+        var refDrawable = reference.ShimmerDrawable;
+        var refAppearance = Appearance.From(refDrawable);
+        int refWidth = reference.HostWidth;
+        int refHeight = reference.HostHeight;
+        bool stale = _sharedShader == null
+            || refWidth != _sharedWidth
+            || refHeight != _sharedHeight
+            || refAppearance != _sharedAppearance;
+
+        if (stale)
+        {
+            for (int r = 0; r < _activeRows.Count; r++)
+            {
+                var hosts = _activeRows[r].Hosts;
+                for (int i = 0; i < hosts.Count; i++)
+                {
+                    var host = hosts[i];
+                    if (!host.IsHostDisposed) host.ShimmerDrawable.DetachSharedShader();
+                }
+            }
+            _sharedShader?.Dispose();
+
+            _sharedShader = ShimmerDrawable.BuildShader(
+                refDrawable.BaseColor, refDrawable.HighlightColor, refDrawable.Intensity, refDrawable.Dropoff,
+                refDrawable.Shape, refDrawable.UseMask, refDrawable.MaskUsesBaseColor, refWidth, refHeight);
+            _sharedWidth = refWidth;
+            _sharedHeight = refHeight;
+            _sharedAppearance = refAppearance;
+            _sharedMatrixIsIdentity = false;
+            UpdateSharedShaderMatrix(_lastProgress);
+        }
+
+        for (int r = 0; r < _activeRows.Count; r++)
+        {
+            var hosts = _activeRows[r].Hosts;
+            for (int i = 0; i < hosts.Count; i++)
+            {
+                var host = hosts[i];
+                if (host.IsHostDisposed) continue;
+                var drawable = host.ShimmerDrawable;
+                if (drawable.IsClockParticipant
+                    && drawable.HasZeroOrigin
+                    && host.HostWidth == _sharedWidth
+                    && host.HostHeight == _sharedHeight
+                    && Appearance.From(drawable) == _sharedAppearance)
+                {
+                    drawable.SetSharedShader(_sharedShader!, matrixManagedExternally: true, appliedProgress: _lastProgress);
+                }
+                else
+                {
+                    drawable.ClearSharedShader();
+                }
+            }
+        }
+    }
+
+    private void UpdateSharedShaderMatrix(float rawOffset)
+    {
+        var shader = _sharedShader;
+        if (shader == null || rawOffset > 1f) return;
+
+        ShimmerStyle effectiveStyle = _sharedAppearance.ReduceMotion ? ShimmerStyle.Pulse : _sharedAppearance.Style;
+        if (effectiveStyle != ShimmerStyle.Sweep)
+        {
+            if (!_sharedMatrixIsIdentity)
+            {
+                _sharedMatrix.Reset();
+                shader.SetLocalMatrix(_sharedMatrix);
+                _sharedMatrixIsIdentity = true;
+            }
+            return;
+        }
+
+        _sharedMatrixIsIdentity = false;
+        float width = _sharedWidth;
+        float height = _sharedHeight;
+        var (dx, dy) = ShimmerMath.ComputeSweepOffset(rawOffset, width, height, (int)_sharedAppearance.Direction);
+
+        if (_sharedAppearance.Shape == ShimmerShape.Linear)
+        {
+            _sharedMatrix.SetRotate(_sharedAppearance.Angle, width / 2f, height / 2f);
+            _sharedMatrix.PostTranslate(dx, dy);
+        }
+        else
+        {
+            _sharedMatrix.SetTranslate(dx, dy);
+        }
+        shader.SetLocalMatrix(_sharedMatrix);
+    }
+
+    private void ReleaseSharedShader()
+    {
+        for (int r = 0; r < _activeRows.Count; r++)
+        {
+            var hosts = _activeRows[r].Hosts;
+            for (int i = 0; i < hosts.Count; i++)
+            {
+                var host = hosts[i];
+                if (!host.IsHostDisposed) host.ShimmerDrawable.ClearSharedShader();
+            }
+        }
+        _sharedShader?.Dispose();
+        _sharedShader = null;
+        _sharedMatrixIsIdentity = false;
     }
 
     protected override void OnAttachedToWindow()
     {
         base.OnAttachedToWindow();
+        _isAttached = true;
         _windowFocused = HasWindowFocus;
         UpdateClockState();
     }
@@ -339,6 +671,8 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
     protected override void OnDetachedFromWindow()
     {
         base.OnDetachedFromWindow();
+        // Android's View.IsAttachedToWindow can still be true while OnDetachedFromWindow runs.
+        _isAttached = false;
         UpdateClockState();
     }
 
@@ -360,6 +694,7 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
         if (disposing && !_disposed)
         {
             _disposed = true;
+            _isAttached = false;
 
             if (_clockAnimator != null)
             {
@@ -369,7 +704,8 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
                 _clockAnimator = null;
             }
 
-            ReleaseAllActiveHosts(teardown: true);
+            ReleaseAllActiveHosts();
+            _sharedMatrix.Dispose();
 
             var shimmerAdapter = _shimmerAdapter;
             if (ReferenceEquals(GetAdapter(), shimmerAdapter))
@@ -383,6 +719,12 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
         }
 
         base.Dispose(disposing);
+    }
+
+    private sealed class TrackedRow(ViewHolder holder)
+    {
+        public ViewHolder Holder { get; } = holder;
+        public List<IShimmerHost> Hosts { get; } = new();
     }
 
     private sealed class ShimmerAdapter : Adapter
@@ -433,7 +775,7 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
             base.OnViewAttachedToWindow(holder);
             if (holder is ShimmerViewHolder vh && _owner != null && _owner.TryGetTarget(out var owner))
             {
-                owner.AttachPlaceholderView(vh.ItemView);
+                owner.AttachPlaceholderHolder(vh);
             }
         }
 
@@ -442,7 +784,7 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
             base.OnViewDetachedFromWindow(holder);
             if (holder is ShimmerViewHolder vh && _owner != null && _owner.TryGetTarget(out var owner))
             {
-                owner.DetachPlaceholderView(vh.ItemView);
+                owner.DetachPlaceholderHolder(vh);
             }
         }
 
@@ -451,7 +793,7 @@ public class ShimmerRecyclerView : RecyclerView, ValueAnimator.IAnimatorUpdateLi
             base.OnViewRecycled(holder);
             if (holder is ShimmerViewHolder vh && _owner != null && _owner.TryGetTarget(out var owner))
             {
-                owner.DetachPlaceholderView(vh.ItemView);
+                owner.DetachPlaceholderHolder(vh);
             }
         }
 

@@ -48,6 +48,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     private Shader? _sharedShader;
     private bool _usingSharedShader;
     private bool _sharedMatrixApplied;
+    private float _sharedMatrixProgress = float.NaN;
 
     private Color _baseColor = Color.LightGray;
     private Color _highlightColor = Color.White;
@@ -115,8 +116,12 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             field = value;
             if (!field) Stop();
             else if (IsLoading && AutoStart) Start();
+            HostVisibilityChanged?.Invoke(this, EventArgs.Empty);
         }
     } = true;
+
+    internal event EventHandler? HostVisibilityChanged;
+    internal bool IsClockParticipant => ShimmerMath.IsClockParticipant(IsLoading, HostVisible, _disposed);
 
     /// <summary>
     /// Gets or sets whether this shimmer is animated by an external clock (e.g., ShimmerGroup).
@@ -162,6 +167,8 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         }
     }
 
+    private float _progress;
+
     /// <summary>
     /// Gets or sets the animation progress (0.0 to 1.0). Values above 1.0 represent the
     /// repeat-delay phase, during which nothing is drawn in overlay mode. Used for external
@@ -169,14 +176,37 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     /// </summary>
     public float Progress
     {
-        get => field;
-        set
+        get => _progress;
+        set => SetProgressCore(value, fromSharedClock: false);
+    }
+
+    internal void SetSharedProgress(float progress)
+        => SetProgressCore(progress, fromSharedClock: true);
+
+    private void SetProgressCore(float value, bool fromSharedClock)
+    {
+        float previous = _progress;
+        float next = float.IsFinite(value) ? Math.Max(value, 0f) : 0f;
+        _progress = next;
+
+        if (fromSharedClock)
         {
-            field = float.IsFinite(value) ? Math.Max(value, 0f) : 0f;
-            // Nothing is drawn while not loading (see ShimmerCompositing), so a group ticking a
-            // content-state child at 60fps shouldn't force it to redraw.
-            if (IsLoading && !_disposed) InvalidateSelf();
+            if (_usingSharedShader && _sharedMatrixApplied)
+            {
+                _sharedMatrixProgress = next;
+            }
         }
+        else if (_sharedMatrixApplied)
+        {
+            // Direct writes to Progress may differ from the shared shader's last applied matrix.
+            _sharedMatrixApplied = false;
+            _sharedMatrixProgress = float.NaN;
+        }
+
+        // Keep the public progress even during delay, but don't redraw identical delay frames.
+        // Appearance and alpha setters independently invalidate when their state changes.
+        if (IsLoading && !_disposed && ShimmerMath.ProgressChangesPixels(previous, next))
+            InvalidateSelf();
     }
 
     /// <summary>
@@ -217,6 +247,11 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     public void ApplyPalette(ShimmerPalette palette, bool isDarkMode)
     {
         var (baseColor, highlightColor, _) = ShimmerTheme.GetPaletteColors(palette, isDarkMode);
+        SetColors(baseColor, highlightColor);
+    }
+
+    internal void SetColors(Color baseColor, Color highlightColor)
+    {
         if (_baseColor == baseColor && _highlightColor == highlightColor) return;
         _baseColor = baseColor;
         _highlightColor = highlightColor;
@@ -232,12 +267,14 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     {
         get => _angle;
         // Angle only affects the rotation matrix applied per-frame in Draw(), not the
-        // gradient's color stops, so it doesn't need to rebuild the shader.
+        // gradient's color stops, so it doesn't need to rebuild the shader unless detaching
+        // from a group's shared shader whose matrix was built for another angle.
         set
         {
             float normalized = ShimmerMath.NormalizeAngle(value, 20f);
             if (_angle == normalized) return;
             _angle = normalized;
+            if (_usingSharedShader) ClearSharedShader();
             OnAppearanceChanged();
             InvalidateSelf();
         }
@@ -350,6 +387,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             var normalized = Enum.IsDefined(value) ? value : ShimmerDirection.LeftToRight;
             if (_direction == normalized) return;
             _direction = normalized;
+            if (_usingSharedShader) ClearSharedShader();
             OnAppearanceChanged();
             InvalidateSelf();
         }
@@ -368,6 +406,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         bool isRtl = layoutDirection == (int)Android.Views.LayoutDirection.Rtl;
         if (isRtl == _isRtl) return false;
         _isRtl = isRtl;
+        if (_usingSharedShader) ClearSharedShader();
         OnAppearanceChanged();
         InvalidateSelf();
         return true;
@@ -404,6 +443,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             var normalized = Enum.IsDefined(value) ? value : ShimmerStyle.Sweep;
             if (_style == normalized) return;
             _style = normalized;
+            if (_usingSharedShader) ClearSharedShader();
             OnAppearanceChanged();
             InvalidateSelf();
         }
@@ -472,6 +512,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         {
             if (_reduceMotion == value) return;
             _reduceMotion = value;
+            if (_usingSharedShader) ClearSharedShader();
             OnAppearanceChanged();
             InvalidateSelf();
         }
@@ -527,13 +568,14 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
     /// </summary>
     public bool IsUsingSharedShader => _usingSharedShader;
 
-    internal void SetSharedShader(Shader shader, bool matrixManagedExternally = false)
+    internal void SetSharedShader(Shader shader, bool matrixManagedExternally = false, float appliedProgress = float.NaN)
     {
         if (_disposed) return;
 
         if (_usingSharedShader && ReferenceEquals(_sharedShader, shader))
         {
             _sharedMatrixApplied = matrixManagedExternally;
+            _sharedMatrixProgress = matrixManagedExternally ? appliedProgress : float.NaN;
             return;
         }
 
@@ -542,11 +584,16 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         _sharedShader = shader;
         _usingSharedShader = true;
         _sharedMatrixApplied = matrixManagedExternally;
+        _sharedMatrixProgress = matrixManagedExternally ? appliedProgress : float.NaN;
         _shimmerPaint.SetShader(shader);
         InvalidateSelf();
     }
 
-    internal void SetSharedMatrixApplied(bool applied) => _sharedMatrixApplied = applied;
+    internal void SetSharedMatrixApplied(bool applied)
+    {
+        _sharedMatrixApplied = applied;
+        if (!applied) _sharedMatrixProgress = float.NaN;
+    }
 
     /// <summary>
     /// Detaches from a group-owned shared shader without building a replacement shader. Used by
@@ -559,6 +606,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
         _usingSharedShader = false;
         _sharedMatrixApplied = false;
+        _sharedMatrixProgress = float.NaN;
         _sharedShader = null;
         if (!_disposed)
         {
@@ -568,13 +616,15 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
     internal void ClearSharedShader()
     {
-        if (!_usingSharedShader) return;
+        if (_disposed) return;
+        // A group replacing its shared shader first detaches every borrower. A child that
+        // no longer matches is already marked unshared but still has no private shader.
+        if (!_usingSharedShader && (_shader is not null || _width <= 0 || _height <= 0)) return;
 
         _usingSharedShader = false;
         _sharedMatrixApplied = false;
+        _sharedMatrixProgress = float.NaN;
         _sharedShader = null;
-        if (_disposed) return;
-
         UpdateShader();
         InvalidateSelf();
     }
@@ -663,8 +713,10 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         if (_valueAnimator != null && !_valueAnimator.IsStarted)
         {
             _isReversedIteration = false;
-            _valueAnimator.Start();
+            // Set before Start(): when system AnimatorDurationScale == 0 and RepeatCount >= 0,
+            // Start() can invoke OnAnimationEnd synchronously, which clears _animatorRunning.
             _animatorRunning = true;
+            _valueAnimator.Start();
         }
     }
 
@@ -718,8 +770,8 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         // a drawable is paused or detached must not silently restart its animator.
         if (wasStarted && !IsExternallyDriven && HostVisible)
         {
-            _valueAnimator.Start();
             _animatorRunning = true;
+            _valueAnimator.Start();
         }
     }
 
@@ -736,6 +788,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         // shader; the owning group re-shares it if the sizes/appearance still match.
         _usingSharedShader = false;
         _sharedMatrixApplied = false;
+        _sharedMatrixProgress = float.NaN;
         _sharedShader = null;
 
         Rect bounds = Bounds;
@@ -817,7 +870,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
         if (activeShader == null || _width <= 0 || _height <= 0) return;
 
         // Priority: Externally set progress, then animator, then 0.
-        float rawOffset = Progress;
+        float rawOffset = _progress;
         if (!IsExternallyDriven && _animatorRunning && _valueAnimator != null)
         {
             // AnimatedFraction * range equals AnimatedValue for a 0..range float animator, without
@@ -837,11 +890,12 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
             // In mask mode, ShimmerCompositing already rendered the raw content into a SaveLayer
             // and expects a SrcIn pass; returning early would flash the unmasked raw content for
-            // the whole delay. Fill with base color (skeleton) or transparent instead.
+            // the whole delay. Fill with base color (skeleton) or transparent instead, preserving
+            // both the base color's own alpha and any external cross-fade alpha.
             _shimmerPaint.SetShader(null);
             _shimmerPaint.Color = _maskUsesBaseColor ? _baseColor : Color.Transparent;
             _lastPaintAlpha = -1;
-            SetPaintAlpha(_maskUsesBaseColor ? _externalAlpha : 0);
+            SetPaintAlpha(_maskUsesBaseColor ? ShimmerMath.CompositeAlpha(_baseColor.A, _externalAlpha) : 0);
             canvas.DrawRect(_drawRect, _shimmerPaint);
             _shimmerPaint.SetShader(activeShader);
             return;
@@ -860,7 +914,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
                 : ShimmerMath.ComputePulseAlpha(rawOffset, _externalAlpha);
             SetPaintAlpha(alpha);
 
-            if (!(_usingSharedShader && _sharedMatrixApplied && _left == 0f && _top == 0f))
+            if (!ShimmerMath.ShouldReuseSharedMatrix(_usingSharedShader, _sharedMatrixApplied, HasZeroOrigin, rawOffset, _sharedMatrixProgress))
             {
                 _shaderMatrix.SetTranslate(_left, _top);
                 activeShader.SetLocalMatrix(_shaderMatrix);
@@ -871,7 +925,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
         SetPaintAlpha(_externalAlpha);
 
-        if (!(_usingSharedShader && _sharedMatrixApplied && _left == 0f && _top == 0f))
+        if (!ShimmerMath.ShouldReuseSharedMatrix(_usingSharedShader, _sharedMatrixApplied, HasZeroOrigin, rawOffset, _sharedMatrixProgress))
         {
             var (dx, dy) = ShimmerMath.ComputeSweepOffset(rawOffset, width, height, (int)ResolvedDirection);
 
@@ -934,7 +988,11 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
             _disposed = true;
             _animatorRunning = false;
             _isReversedIteration = false;
+            // A host may be disposed before its parent's removal callback. Wake the shared
+            // clock's activity check while subscriptions still exist so it can become idle.
+            HostVisibilityChanged?.Invoke(this, EventArgs.Empty);
             LoadingStateChanged = null;
+            HostVisibilityChanged = null;
             AppearanceChanged = null;
 
             if (_valueAnimator != null)
@@ -951,6 +1009,7 @@ public class ShimmerDrawable : Drawable, ValueAnimator.IAnimatorUpdateListener
 
             _usingSharedShader = false;
             _sharedMatrixApplied = false;
+            _sharedMatrixProgress = float.NaN;
             _sharedShader = null;
 
             _shimmerPaint.SetShader(null);

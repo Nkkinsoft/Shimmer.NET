@@ -3,6 +3,29 @@ using Shimmer.NET.Helpers;
 
 var checks = 0;
 
+// External clock lifecycle and delay invalidation policy.
+for (int bits = 0; bits < 8; bits++)
+{
+    bool loading = (bits & 1) != 0, visible = (bits & 2) != 0, disposed = (bits & 4) != 0;
+    Check(ShimmerMath.IsClockParticipant(loading, visible, disposed) == (bits == 3),
+        $"clock participant truth table {bits}");
+}
+Check(!ShimmerMath.ProgressChangesPixels(0.5f, 0.5f), "identical progress does not redraw");
+Check(ShimmerMath.ProgressChangesPixels(0.5f, 0.6f), "active sweep changes redraw");
+Check(ShimmerMath.ProgressChangesPixels(1f, 1.01f), "delay entry erases prior shimmer");
+Check(!ShimmerMath.ProgressChangesPixels(1.01f, 1.9f), "constant repeat-delay frames do not redraw");
+Check(ShimmerMath.ProgressChangesPixels(1.9f, 0f), "delay exit redraws next sweep");
+Check(ShimmerMath.ProgressChangesPixels(1.9f, 1f), "reverse delay exit redraws sweep");
+int invalidations = 0;
+float previous = 0f;
+for (int tick = 1; tick <= 180; tick++)
+{
+    float next = tick / 120f; // 2s sweep, 1s constant delay at a simulated 60Hz
+    if (ShimmerMath.ProgressChangesPixels(previous, next)) invalidations++;
+    previous = next;
+}
+Check(invalidations == 121, "simulated 2s sweep + 1s delay requires 121 of 180 redraw requests");
+
 // StaggeredProgress
 Near(ShimmerMath.StaggeredProgress(0.5f, 0, 0.2f, 1.0f), 0.5f, "index 0 unchanged");
 Near(ShimmerMath.StaggeredProgress(0.5f, 1, 0.2f, 1.0f), 0.3f, "index 1 offset");
@@ -107,6 +130,29 @@ foreach (var palette in Enum.GetValues<ShimmerPalette>())
     Check((light.BaseArgb & unchecked((int)0xFF000000)) == unchecked((int)0xFF000000), $"{palette} light opaque");
     Check((dark.BaseArgb & unchecked((int)0xFF000000)) == unchecked((int)0xFF000000), $"{palette} dark opaque");
 }
+
+// CompositeAlpha (translucent base color + external cross-fade alpha during mask RepeatDelay)
+Check(ShimmerMath.CompositeAlpha(255, 255) == 255, "CompositeAlpha full opaque");
+Check(ShimmerMath.CompositeAlpha(0, 255) == 0, "CompositeAlpha transparent base stays 0");
+Check(ShimmerMath.CompositeAlpha(255, 0) == 0, "CompositeAlpha zero external alpha yields 0");
+Check(ShimmerMath.CompositeAlpha(128, 255) == 128, "CompositeAlpha preserves base alpha at full external");
+Check(ShimmerMath.CompositeAlpha(128, 128) == 64, "CompositeAlpha multiplies half alphas");
+Check(ShimmerMath.CompositeAlpha(300, -10) == 0, "CompositeAlpha clamps out-of-range inputs");
+
+// ShouldReuseSharedMatrix (stale/direct Progress writes or non-zero bounds must not skip SetLocalMatrix)
+Check(ShimmerMath.ShouldReuseSharedMatrix(true, true, true, 0.5f, 0.5f), "ShouldReuseSharedMatrix true when shared, applied, zero-origin, and matching progress");
+Check(!ShimmerMath.ShouldReuseSharedMatrix(false, true, true, 0.5f, 0.5f), "ShouldReuseSharedMatrix false when not using shared shader");
+Check(!ShimmerMath.ShouldReuseSharedMatrix(true, false, true, 0.5f, 0.5f), "ShouldReuseSharedMatrix false when matrix not externally applied");
+Check(!ShimmerMath.ShouldReuseSharedMatrix(true, true, false, 0.5f, 0.5f), "ShouldReuseSharedMatrix false when bounds origin is non-zero");
+Check(!ShimmerMath.ShouldReuseSharedMatrix(true, true, true, 0.5f, 0.25f), "ShouldReuseSharedMatrix false when progress differs from baked shared matrix");
+Check(!ShimmerMath.ShouldReuseSharedMatrix(true, true, true, 0.5f, float.NaN), "ShouldReuseSharedMatrix false when shared matrix progress is NaN");
+
+// ClampLastLineWidthFraction
+Near(ShimmerMath.ClampLastLineWidthFraction(0.6f), 0.6f, "ClampLastLineWidthFraction preserves valid value");
+Near(ShimmerMath.ClampLastLineWidthFraction(0.01f), 0.1f, "ClampLastLineWidthFraction clamps low value");
+Near(ShimmerMath.ClampLastLineWidthFraction(2.5f), 1.0f, "ClampLastLineWidthFraction clamps high value");
+Near(ShimmerMath.ClampLastLineWidthFraction(float.NaN), 0.6f, "ClampLastLineWidthFraction falls back on NaN");
+Near(ShimmerMath.ClampLastLineWidthFraction(float.PositiveInfinity), 0.6f, "ClampLastLineWidthFraction falls back on Infinity");
 
 Console.WriteLine($"PASS: {checks} Shimmer.NET host tests");
 

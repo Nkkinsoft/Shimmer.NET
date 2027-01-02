@@ -1,6 +1,7 @@
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Runtime;
+using Shimmer.NET.Helpers;
 
 namespace Shimmer.NET.Drawables;
 
@@ -17,6 +18,12 @@ internal sealed class MultiLineSkeletonDrawable : Drawable
     private readonly float _cornerRadiusPx;
     private readonly float _lineHeightPx;
     private readonly float _lastLineWidthFraction;
+    private float _left;
+    private float _top;
+    private float _bottom;
+    private float _width;
+    private float _height;
+    private bool _isRtl;
     private bool _disposed;
 
     public MultiLineSkeletonDrawable(
@@ -30,27 +37,46 @@ internal sealed class MultiLineSkeletonDrawable : Drawable
         _lineCount = Math.Max(1, lineCount);
         _cornerRadiusPx = Math.Max(0f, cornerRadiusPx);
         _lineHeightPx = Math.Max(0f, lineHeightPx);
-        _lastLineWidthFraction = float.IsFinite(lastLineWidthFraction)
-            ? Math.Clamp(lastLineWidthFraction, 0.1f, 1f)
-            : 0.6f;
+        _lastLineWidthFraction = ShimmerMath.ClampLastLineWidthFraction(lastLineWidthFraction);
     }
 
     private MultiLineSkeletonDrawable(IntPtr javaReference, JniHandleOwnership transfer) : base(javaReference, transfer)
     {
     }
 
+    protected override void OnBoundsChange(Rect bounds)
+    {
+        base.OnBoundsChange(bounds);
+        if (_disposed) return;
+
+        _left = bounds.Left;
+        _top = bounds.Top;
+        _bottom = bounds.Bottom;
+        _width = bounds.Width();
+        _height = bounds.Height();
+    }
+
+    public override bool OnLayoutDirectionChanged(int layoutDirection)
+    {
+        bool isRtl = layoutDirection == (int)Android.Views.LayoutDirection.Rtl;
+        if (isRtl == _isRtl) return false;
+        _isRtl = isRtl;
+        InvalidateSelf();
+        return true;
+    }
+
     public override void Draw(Canvas canvas)
     {
         if (_disposed) return;
 
-        var bounds = Bounds;
-        float width = bounds.Width();
-        float height = bounds.Height();
+        float width = _width;
+        float height = _height;
         if (width <= 0f || height <= 0f) return;
 
-        float left = bounds.Left;
-        float top = bounds.Top;
-        bool isRtl = LayoutDirection == Android.Views.LayoutDirection.Rtl;
+        float left = _left;
+        float top = _top;
+        float bottom = _bottom;
+        bool isRtl = _isRtl;
 
         int lines = _lineCount;
         float slotHeight = height / lines;
@@ -64,7 +90,7 @@ internal sealed class MultiLineSkeletonDrawable : Drawable
         for (int i = 0; i < lines; i++)
         {
             float lineTop = top + i * slotHeight + verticalOffset;
-            float lineBottom = Math.Min(bounds.Bottom, lineTop + barHeight);
+            float lineBottom = Math.Min(bottom, lineTop + barHeight);
             float lineWidth = (lines > 1 && i == lines - 1) ? width * _lastLineWidthFraction : width;
             float lineLeft = isRtl ? left + (width - lineWidth) : left;
             float lineRight = lineLeft + lineWidth;
