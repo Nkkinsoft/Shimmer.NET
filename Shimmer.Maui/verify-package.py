@@ -5,8 +5,8 @@ from zipfile import ZipFile
 import sys
 
 feed = Path(sys.argv[1])
-maui_version = "2.1.1-preview.1"
-core_version = "2.1.1"
+maui_version = "2.1.2-preview.1"
+core_version = "2.1.2"
 with ZipFile(feed / f"Shimmer.NET.Maui.{maui_version}.nupkg") as archive:
     nuspec_path = next(name for name in archive.namelist() if name.endswith(".nuspec"))
     xml = ET.fromstring(archive.read(nuspec_path))
@@ -31,4 +31,4 @@ with ZipFile(feed / f"Shimmer.NET.Maui.{maui_version}.nupkg") as archive:
 with ZipFile(feed / f"Shimmer.NET.{core_version}.nupkg") as archive:
     for target in ("net10.0-android36.0", "net11.0-android37.0"):
         assert f"lib/{target}/Shimmer.NET.dll" in archive.namelist(), target
-print("Both Android TFMs packed; core 2.1.1 dependency verified; icon/README present; no embedded duplicate engine.")
+print(f"Both Android TFMs packed; core {core_version} dependency verified; icon/README present; no embedded duplicate engine.")

@@ -10,8 +10,8 @@
     <RootNamespace>Shimmer.NET.Maui</RootNamespace>
     <AssemblyName>Shimmer.NET.Maui</AssemblyName>
     <PackageId>Shimmer.NET.Maui</PackageId>
-    <Version>2.1.1-preview.1</Version>
-    <ShimmerCoreVersion>2.1.1</ShimmerCoreVersion>
+    <Version>2.1.2-preview.1</Version>
+    <ShimmerCoreVersion>2.1.2</ShimmerCoreVersion>
     <Authors>NkkinSoft</Authors>
     <Description>Native Android skeleton loading controls for .NET MAUI, powered by Shimmer.NET. Includes bindable SkeletonView (Sweep/Pulse/Wave, palettes, Material 3 tokens, repeat delay, angle, shape), synchronized ShimmerGroupView (single native clock with stagger and shared shaders), and ShimmerContentView with optional cross-fade transitions.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -20,7 +20,7 @@
     <PackageTags>maui;android;shimmer;skeleton;loading;placeholder;accessibility;aot;trimmable</PackageTags>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>2.1.1-preview.1: Native Android SkeletonView with full Shimmer.NET 2.1.1 parity (Sweep/Pulse/Wave, palettes, Material 3 surface tokens, repeat delay, angle, intensity, dropoff, linear/radial shape, RTL, system reduced motion), synchronized ShimmerGroupView with stagger and shared-shader support, and ShimmerContentView with optional cross-fade transitions.</PackageReleaseNotes>
+    <PackageReleaseNotes>2.1.2-preview.1: Native Android SkeletonView with full Shimmer.NET 2.1.2 parity (Sweep/Pulse/Wave, palettes, Material 3 surface tokens, standalone repeat-delay redraw skip, angle, intensity, dropoff, linear/radial shape, RTL, system reduced motion), synchronized ShimmerGroupView with stagger and shared-shader support, and ShimmerContentView with optional cross-fade transitions.</PackageReleaseNotes>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

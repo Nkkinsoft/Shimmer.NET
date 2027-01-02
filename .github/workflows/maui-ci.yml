@@ -1,6 +1,8 @@
 name: MAUI preview CI
 
 on:
+  push:
+    tags: ['maui-v*']
   pull_request:
     paths:
       - 'Shimmer/**'
@@ -12,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-maui:
@@ -25,6 +27,17 @@ jobs:
             10.0.x
             11.0.x
           global-json-file: global.json
+      - name: Verify maui tag matches project Version
+        if: startsWith(github.ref, 'refs/tags/maui-v')
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $csproj = [xml](Get-Content Shimmer.Maui/Shimmer.Maui.csproj)
+          $version = ($csproj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version.Trim()
+          if ($tag -ne "maui-v$version") {
+            Write-Host "::error::Tag '$tag' does not match Shimmer.Maui/Shimmer.Maui.csproj <Version>$version</Version>."
+            exit 1
+          }
       - name: Test pure wrapper policy
         shell: pwsh
         run: |
@@ -51,4 +64,37 @@ jobs:
           dotnet build Shimmer.Maui.Sample/Shimmer.Maui.Sample.csproj -f net10.0-android36.0 -c Debug "-p:RestoreAdditionalProjectSources=$feed" -p:RuntimeIdentifier=android-arm64 -p:AndroidPackageFormat=apk -p:WarningsAsErrors=NU1608
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet build Shimmer.Maui.Sample/Shimmer.Maui.Sample.csproj -f net11.0-android37.0 -c Release "-p:RestoreAdditionalProjectSources=$feed" -p:RuntimeIdentifier=android-arm64 -p:AndroidPackageFormat=apk -p:WarningsAsErrors=NU1608
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Push Shimmer.NET.Maui to nuget.org
+        if: startsWith(github.ref, 'refs/tags/maui-v')
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if (-not $env:NUGET_API_KEY) {
+            Write-Host "::error::Missing NUGET_API_KEY secret."
+            exit 1
+          }
+          $packages = Get-ChildItem -Path artifacts/maui-feed/Shimmer.NET.Maui.*.nupkg -File
+          if (-not $packages) { throw "No Shimmer.NET.Maui .nupkg files found in artifacts/maui-feed." }
+          foreach ($package in $packages) {
+            Write-Host "Pushing $($package.Name)"
+            dotnet nuget push $package.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Create GitHub Release for Shimmer.NET.Maui
+        if: startsWith(github.ref, 'refs/tags/maui-v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = @(
+            Get-ChildItem -Path artifacts/maui-feed -Filter "Shimmer.NET.Maui.*.nupkg" -File
+            Get-ChildItem -Path artifacts/maui-feed -Filter "Shimmer.NET.Maui.*.snupkg" -File
+          ) | ForEach-Object { $_.FullName }
+          if (-not $files) { throw "No Shimmer.NET.Maui package files found in artifacts/maui-feed." }
+          $args = @('release', 'create', $tag) + $files + @('--title', "Shimmer.NET.Maui $($tag -replace '^maui-v', '')", '--generate-notes')
+          if ($tag -match '-') { $args += '--prerelease' }
+          & gh @args
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

@@ -12,7 +12,7 @@
     <ApplicationId>com.nkkinsoft.shimmer.mauipreview</ApplicationId>
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
-    <ShimmerMauiVersion>2.1.1-preview.1</ShimmerMauiVersion>
+    <ShimmerMauiVersion>2.1.2-preview.1</ShimmerMauiVersion>
     <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
   </PropertyGroup>
   <ItemGroup>
