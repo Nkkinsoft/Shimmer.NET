@@ -30,8 +30,8 @@
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
     <Deterministic>true</Deterministic>
     <EnablePackageValidation>true</EnablePackageValidation>
-    <!-- Fail the pack if the public API differs from the published 2.0.1 (downloaded from nuget.org). -->
-    <PackageValidationBaselineVersion>2.0.1</PackageValidationBaselineVersion>
+    <!-- Fail the pack if the public API differs from the published 2.1.0 (downloaded from nuget.org). -->
+    <PackageValidationBaselineVersion>2.1.0</PackageValidationBaselineVersion>
     <PackageReleaseNotes>2.1.0: ShimmerStyle (Sweep/Pulse/Wave), curated ShimmerPalette and Material 3 surface color resolution, ShimmerRecyclerView synchronized clock and code-behind view-factory overload, richer AutoSkeleton options (ShimmerSkeletonOptions, multi-line text placeholders, circular square images, per-view skip), multi-widget ShimmerGroup sync with single-per-tick shared shader matrix updates, seeded preset widths, Pause/Resume on ShimmerTextView/ShimmerImageView, and lifecycle/disposal/masking fixes. See CHANGELOG.md.</PackageReleaseNotes>
 
     <!-- Trimming/AOT analyzers back the "trim-safe" claim in the description; warnings show up in the build. -->

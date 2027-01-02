@@ -106,6 +106,22 @@ public class ShimmerImageView : ImageView, IShimmerHost
         _shimmerDrawable.ApplyPalette(palette, ShimmerTheme.IsDarkMode(context));
     }
 
+    /// <summary>
+    /// Applies Material 3 surface container colors (<c>colorSurfaceContainer</c> /
+    /// <c>colorSurfaceContainerHighest</c>) from the host theme if available.
+    /// Returns <see langword="true"/> when Material 3 tokens were resolved and applied.
+    /// </summary>
+    public bool ApplyMaterial3Colors()
+    {
+        var context = Context;
+        if (context == null || _disposed) return false;
+        if (!ShimmerTheme.TryResolveMaterial3Colors(context, out var baseColor, out var highlightColor))
+            return false;
+
+        _shimmerDrawable.SetColors(baseColor, highlightColor);
+        return true;
+    }
+
     // Last focus state reported to OnWindowFocusChanged (seeded on attach).
     private bool _windowFocused;
 
