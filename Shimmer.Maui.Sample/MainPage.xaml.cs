@@ -13,7 +13,8 @@ public partial class MainPage : ContentPage
     private IEnumerable<SkeletonView> Blocks()
     {
         // Traverse only on explicit user settings changes, never on an animation frame.
-        if (PreviewHost?.Skeleton is Layout layout)
+        View? skeletonRoot = PreviewHost?.Skeleton is ShimmerGroupView group ? group.Content : PreviewHost?.Skeleton;
+        if (skeletonRoot is Layout layout)
         {
             foreach (var child in layout.Children)
             {
@@ -60,28 +61,33 @@ public partial class MainPage : ContentPage
             LoadingSwitch.IsToggled = true;
             ReduceSwitch.IsToggled = false;
             RtlSwitch.IsToggled = false;
-            await Task.Delay(250);
-            Check(Avatar.Handler is AndroidSkeletonHandler, "native MAUI handler");
+            await Task.Delay(300);
+            Check(Avatar.Handler is AndroidSkeletonHandler, "native MAUI skeleton handler");
+            Check(CardGroup.Handler is AndroidShimmerGroupHandler, "native MAUI group handler");
             Check(Avatar.InputTransparent, "decorative input transparency");
             var systemEnabled = OperatingSystem.IsAndroidVersionAtLeast(26)
                 ? ValueAnimator.AreAnimatorsEnabled()
                 : Settings.Global.GetFloat(Android.App.Application.Context.ContentResolver!,
                     Settings.Global.AnimatorDurationScale, 1f) != 0f;
-            Check(Avatar.IsAnimating == systemEnabled, "visible animation / OS reduced motion");
+            Check(CardGroup.IsClockRunning == systemEnabled, "synchronized group clock running / OS reduced motion");
+            Check(Avatar.IsAnimating == systemEnabled, "group-driven skeleton reports IsAnimating accurately");
+            Check(SweepBlock.IsAnimating == systemEnabled, "standalone SweepBlock with RepeatDelay animates");
             ReduceSwitch.IsToggled = true;
             await Task.Delay(250);
-            Check(!Avatar.IsAnimating, "forced reduced motion stops clock");
+            Check(!CardGroup.IsClockRunning, "forced reduced motion stops shared group clock");
+            Check(!Avatar.IsAnimating, "forced reduced motion stops skeleton");
             ReduceSwitch.IsToggled = false;
             await Task.Delay(250);
-            Check(Avatar.IsAnimating == systemEnabled, "clearing reduced motion resumes if allowed");
+            Check(CardGroup.IsClockRunning == systemEnabled, "clearing reduced motion resumes group clock");
+            Check(Avatar.IsAnimating == systemEnabled, "clearing reduced motion resumes skeleton if allowed");
             LoadingSwitch.IsToggled = false;
-            await Task.Delay(250);
+            await Task.Delay(320);
             Check(!PreviewHost.IsLoading, "compiled XAML loading binding updates");
-            Check(!Avatar.IsAnimating, "hidden skeleton stops clock");
+            Check(!CardGroup.IsClockRunning && !Avatar.IsAnimating, "hidden skeleton stops group clock");
             Check(LoadedPanel.IsVisible, "loaded content's own visible state retained");
             LoadingSwitch.IsToggled = true;
             RtlSwitch.IsToggled = true;
-            await Task.Delay(250);
+            await Task.Delay(320);
             Check(PreviewHost.IsLoading && ReferenceEquals(PreviewHost.LoadedContent, LoadedPanel), "loading binding restores, loaded view retained");
             Check(Avatar.IsAnimating == systemEnabled, "show skeleton restores animation if allowed");
             Check(Avatar.Handler is AndroidSkeletonHandler handler &&
@@ -89,10 +95,10 @@ public partial class MainPage : ContentPage
                   "RTL StartToEnd resolves right-to-left");
             PreviewHost.IsVisible = false;
             await Task.Delay(250);
-            Check(!Avatar.IsAnimating, "hidden ancestor stops clock");
+            Check(!CardGroup.IsClockRunning && !Avatar.IsAnimating, "hidden ancestor stops group clock");
             PreviewHost.IsVisible = true;
             await Task.Delay(250);
-            Check(Avatar.IsAnimating == systemEnabled, "visible ancestor resumes if allowed");
+            Check(CardGroup.IsClockRunning == systemEnabled && Avatar.IsAnimating == systemEnabled, "visible ancestor resumes group clock if allowed");
         }
         catch (Exception ex)
         {

@@ -1,8 +1,8 @@
 # Shimmer.NET.Maui
 
-Native Android skeleton loading for .NET MAUI 10 and 11. Uses the existing pure-C# Shimmer.NET Android drawable, not SKIA, Java/Kotlin bindings, a MAUI timer, or a managed per-frame animation callback.
+Native Android skeleton loading for .NET MAUI 10 and 11. Uses the pure-C# [Shimmer.NET](https://www.nuget.org/packages/Shimmer.NET) Android drawable and `ShimmerGroup` clock directly — no SkiaSharp, Java/Kotlin bindings, MAUI timers, or managed per-frame animation callbacks.
 
-**Preview:** Android API 24+, `net10.0-android36.0` and `net11.0-android37.0`. iOS, Mac Catalyst and Windows are not in this package. Both the wrapper and the pinned matching Shimmer.NET core preview must be available in your feed together. Not yet published as part of this candidate.
+**Platform scope:** Android API 24+, `net10.0-android36.0` and `net11.0-android37.0` (depends on `Shimmer.NET >= 2.1.1`). iOS, Mac Catalyst and Windows are not in this package.
 
 ## Register
 
@@ -13,6 +13,8 @@ using Shimmer.NET.Maui;
 builder.UseMauiApp<App>().UseShimmer();
 ```
 
+`UseShimmer()` registers both `SkeletonView` (`AndroidSkeletonHandler`) and `ShimmerGroupView` (`AndroidShimmerGroupHandler`).
+
 ## XAML
 
 ```xml
@@ -20,18 +22,22 @@ xmlns:shimmer="clr-namespace:Shimmer.NET.Maui;assembly=Shimmer.NET.Maui"
 ```
 
 ```xml
-<shimmer:ShimmerContentView IsLoading="{Binding IsBusy}" HeightRequest="110">
+<shimmer:ShimmerContentView IsLoading="{Binding IsBusy}"
+                            TransitionDurationMilliseconds="180"
+                            HeightRequest="110">
     <shimmer:ShimmerContentView.Skeleton>
-        <Grid ColumnDefinitions="48,*" ColumnSpacing="12">
-            <shimmer:SkeletonView HeightRequest="48" CornerRadius="24"
-                                  VerticalOptions="Start" Palette="Cool" />
-            <VerticalStackLayout Grid.Column="1" Spacing="10">
-                <shimmer:SkeletonView HeightRequest="16" />
-                <shimmer:SkeletonView HeightRequest="12" WidthRequest="96"
-                                      HorizontalOptions="Start" />
-                <shimmer:SkeletonView HeightRequest="12" AnimationStyle="Wave" />
-            </VerticalStackLayout>
-        </Grid>
+        <shimmer:ShimmerGroupView DurationMilliseconds="1200" StaggerDelayMilliseconds="70">
+            <Grid ColumnDefinitions="48,*" ColumnSpacing="12">
+                <shimmer:SkeletonView HeightRequest="48" CornerRadius="24"
+                                      VerticalOptions="Start" Palette="Cool" />
+                <VerticalStackLayout Grid.Column="1" Spacing="10">
+                    <shimmer:SkeletonView HeightRequest="16" Palette="Cool" />
+                    <shimmer:SkeletonView HeightRequest="12" WidthRequest="96"
+                                          HorizontalOptions="Start" Palette="Cool" />
+                    <shimmer:SkeletonView HeightRequest="12" AnimationStyle="Wave" Palette="Cool" />
+                </VerticalStackLayout>
+            </Grid>
+        </shimmer:ShimmerGroupView>
     </shimmer:ShimmerContentView.Skeleton>
     <shimmer:ShimmerContentView.LoadedContent>
         <VerticalStackLayout>
@@ -42,51 +48,45 @@ xmlns:shimmer="clr-namespace:Shimmer.NET.Maui;assembly=Shimmer.NET.Maui"
 </shimmer:ShimmerContentView>
 ```
 
-Explicit skeleton templates keep the view hierarchy intentional: they don't turn actual user text or images into masks. The loaded/skeleton MAUI views are retained in distinct wrappers; the hidden wrapper is collapsed rather than mutating the supplied view's own visibility or bindings. Assign two distinct views, use the `LoadedContent` and `Skeleton` properties (not the inherited ContentView.Content), and size the host consistently to prevent layout shifts. Skeletons are decorative and should contain no actionable controls. Use your own accessible loading announcement outside the skeleton where appropriate.
+Explicit skeleton templates keep the view hierarchy intentional: they don't turn actual user text or images into masks. `ShimmerContentView` retains both views in distinct wrappers and collapses (or optionally cross-fades) the hidden wrapper without mutating your view's own `IsVisible` or bindings. Wrap your skeleton layout in `ShimmerGroupView` whenever you want all nested `SkeletonView` blocks to sweep in lockstep (or with a cascading `StaggerDelayMilliseconds`) off a single native clock.
 
-## C#
-
-```csharp
-var skeleton = new SkeletonView
-{
-    HeightRequest = 20,
-    CornerRadius = 8,
-    DurationMilliseconds = 1200,
-    Direction = Shimmer.NET.Drawables.ShimmerDirection.StartToEnd,
-    Palette = Shimmer.NET.Drawables.ShimmerPalette.Warm
-};
-skeleton.SetBinding(SkeletonView.IsLoadingProperty, nameof(MyViewModel.IsBusy));
-```
+## `SkeletonView` Properties
 
 | Property | Default | Purpose |
 |---|---|---|
-| IsLoading | true | Animate; false keeps a solid base block |
-| Palette | Neutral | Theme-aware Android palette (Warm/Cool/HighContrast also available) |
-| BaseColor / HighlightColor | null | Optional MAUI colors; support AppThemeBinding/normal bindings |
-| CornerRadius | 8 | Density-independent px; clamped 0–4096 |
-| DurationMilliseconds | 1200 | Cycle duration; 100–60,000 ms |
-| Direction | StartToEnd | Inherited RTL-aware reading direction, or fixed direction |
-| AnimationStyle | Sweep | Sweep, Pulse, Wave |
-| ReduceMotion | false | Force static placeholder; Android disabled animations always take precedence |
-| IsAnimating | read-only | UI-thread native clock diagnostic, not a bindable state |
+| `IsLoading` | `true` | Animate; `false` renders a static base-color placeholder |
+| `Palette` | `Neutral` | Theme-aware Android palette (`Neutral`, `Warm`, `Cool`, `HighContrast`) |
+| `UseMaterial3Colors` | `false` | Resolves Material 3 `colorSurfaceContainer` / `colorSurfaceContainerHighest` before falling back to `Palette` |
+| `BaseColor` / `HighlightColor` | `null` | Optional MAUI colors; support `AppThemeBinding` and normal bindings |
+| `CornerRadius` | `8` | Density-independent px; clamped `0–4096` (clipped natively via `ViewOutlineProvider`) |
+| `DurationMilliseconds` | `1200` | Cycle duration; `100–60,000` ms |
+| `RepeatDelayMilliseconds` | `0` | Pause between cycles; `0–60,000` ms |
+| `Angle` | `20` | Tilt angle of linear sweeps in degrees |
+| `Intensity` / `Dropoff` | `0.3` / `0.5` | Highlight band width and edge sharpness (`0.0–1.0`) |
+| `Direction` | `StartToEnd` | Inherited RTL-aware reading direction, or fixed direction |
+| `Shape` | `Linear` | `Linear` or `Radial` gradient |
+| `AnimationStyle` | `Sweep` | `Sweep`, `Pulse`, or `Wave` |
+| `ReduceMotion` | `false` | Force static placeholder; Android disabled animations always take precedence |
+| `IsAnimating` | read-only | UI-thread native clock diagnostic (standalone or group-driven) |
 
-Use BaseColor rather than MAUI Background (the native rounded background is reserved by the handler). Native visibility, detach, and window focus stop the clock without a global application event subscription. System animation settings are refreshed on attachment, focus changes and Android configuration changes, rather than polled every frame. The dedicated simple block uses native outline clipping and no content mask pass. Default palettes track Android configuration; use AppThemeBinding for apps with their own light/dark overrides.
+## `ShimmerGroupView` Properties
 
-- On .NET 10, the core RecyclerView already raises AndroidX Collection and Lifecycle versions; the wrapper aligns the existing transitive Lifecycle, Collection and SavedState KTX families so builds remain constraint-clean.
+| Property | Default | Purpose |
+|---|---|---|
+| `DurationMilliseconds` | `1200` | Shared sweep duration across all descendant `SkeletonView`s (`100–60,000` ms) |
+| `RepeatDelayMilliseconds` | `0` | Shared pause between sweeps (`0–60,000` ms) |
+| `StaggerDelayMilliseconds` | `0` | Per-child phase offset for cascading ripples (`0–60,000` ms) |
+| `UseSharedShader` | `false` | Shares one native gradient shader and once-per-frame matrix across matching blocks when `StaggerDelayMilliseconds == 0` |
+| `IsClockRunning` | read-only | UI-thread diagnostic reporting whether the shared native clock is ticking |
 
-No automatic skeleton tree generation, synchronized MAUI groups, accessibility announcement, iOS backend, or absolute zero-allocation claim is included in this preview.
-
-## Build and test from source (no publication)
-
-The MAUI package has an intentionally exact dependency `[2.1.1-preview.1]` on the locally built core. The packages have not been published. Coordinate the final core and wrapper versions in a separate tested release.
+## Build and test from source
 
 ```bash
 dotnet workload install maui-android
-dotnet pack Shimmer/Shimmer.csproj -c Release -o artifacts/maui-feed -p:Version=2.1.1-preview.1 -p:PackageValidationBaselineVersion=2.1.0
+dotnet pack Shimmer/Shimmer.csproj -c Release -o artifacts/maui-feed
 dotnet pack Shimmer.Maui/Shimmer.Maui.csproj -c Release -o artifacts/maui-feed -p:RestoreAdditionalProjectSources="$PWD/artifacts/maui-feed"
+python Shimmer.Maui/verify-package.py artifacts/maui-feed
 dotnet run --project Shimmer.Maui.Tests -f net10.0 -c Release
 dotnet run --project Shimmer.Maui.Tests -f net11.0 -c Release
-dotnet build Shimmer.Maui.Sample/Shimmer.Maui.Sample.csproj -f net11.0-android37.0 -c Debug -p:RestoreAdditionalProjectSources="$PWD/artifacts/maui-feed"
+dotnet build Shimmer.Maui.Sample/Shimmer.Maui.Sample.csproj -f net11.0-android37.0 -c Release -p:RestoreAdditionalProjectSources="$PWD/artifacts/maui-feed"
 ```
-
-The sample consumes the actual two NuGet packages rather than ProjectReference. Install its separate `com.nkkinsoft.shimmer.mauipreview` app, tap **Run device self-test**, toggle loading/reduced motion/RTL, then background and return. Also test Android's animation scale at 0 and on, rotate, check light/dark palettes and rounded corners, and navigate with loading active. Verify the real loaded button remains interactive and hidden skeletons do not consume interaction or accessibility focus. Device execution and visual parity are release gates, not established by building the APK.

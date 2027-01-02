@@ -11,26 +11,31 @@
     <AssemblyName>Shimmer.NET.Maui</AssemblyName>
     <PackageId>Shimmer.NET.Maui</PackageId>
     <Version>2.1.1-preview.1</Version>
-    <ShimmerCoreVersion>2.1.1-preview.1</ShimmerCoreVersion>
+    <ShimmerCoreVersion>2.1.1</ShimmerCoreVersion>
     <Authors>NkkinSoft</Authors>
-    <Description>Native Android skeleton loading controls for .NET MAUI, powered by Shimmer.NET. Bindable placeholders and content switching; RTL, system reduced motion, and native visibility lifecycle.</Description>
+    <Description>Native Android skeleton loading controls for .NET MAUI, powered by Shimmer.NET. Includes bindable SkeletonView (Sweep/Pulse/Wave, palettes, Material 3 tokens, repeat delay, angle, shape), synchronized ShimmerGroupView (single native clock with stagger and shared shaders), and ShimmerContentView with optional cross-fade transitions.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/Nkkinsoft/Shimmer.NET</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Nkkinsoft/Shimmer.NET</RepositoryUrl>
-    <PackageTags>maui;android;shimmer;skeleton;loading;placeholder;accessibility</PackageTags>
+    <PackageTags>maui;android;shimmer;skeleton;loading;placeholder;accessibility;aot;trimmable</PackageTags>
+    <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>2.1.1-preview.1: Native Android SkeletonView with full Shimmer.NET 2.1.1 parity (Sweep/Pulse/Wave, palettes, Material 3 surface tokens, repeat delay, angle, intensity, dropoff, linear/radial shape, RTL, system reduced motion), synchronized ShimmerGroupView with stagger and shared-shader support, and ShimmerContentView with optional cross-fade transitions.</PackageReleaseNotes>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <Deterministic>true</Deterministic>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
-    <!-- The candidate depends on the tested core, not the older published 2.1.0. -->
-    <PackageReference Include="Shimmer.NET" Version="[$(ShimmerCoreVersion)]" />
+    <PackageReference Include="Shimmer.NET" Version="[$(ShimmerCoreVersion),3.0.0)" />
     <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="..\Shimmer\icon.png" Pack="true" PackagePath="/" />
   </ItemGroup>
   <!-- Core RecyclerView 1.4.0.6 already raises AndroidX Collection/Lifecycle. Keep
        the .NET 10 MAUI graph on compatible binding family versions rather than hiding NU1608. -->

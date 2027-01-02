@@ -34,11 +34,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install MAUI Android workload
         run: dotnet workload install maui-android
-      - name: Pack matching core and wrapper previews
+      - name: Pack matching core and wrapper packages
         shell: pwsh
         run: |
           $feed = Join-Path $PWD 'artifacts/maui-feed'
-          dotnet pack Shimmer/Shimmer.csproj -c Release -o $feed -p:Version=2.1.1-preview.1 -p:PackageValidationBaselineVersion=2.1.0
+          dotnet pack Shimmer/Shimmer.csproj -c Release -o $feed
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet pack Shimmer.Maui/Shimmer.Maui.csproj -c Release -o $feed "-p:RestoreAdditionalProjectSources=$feed" -p:WarningsAsErrors=NU1608
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

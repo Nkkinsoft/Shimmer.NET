@@ -10,7 +10,7 @@
                    TextColor="{AppThemeBinding Light=#286A56, Dark=#82D6B4}" CharacterSpacing="2" />
             <Label Text="Shimmer for MAUI" FontSize="30" FontAttributes="Bold"
                    TextColor="{AppThemeBinding Light=#182C32, Dark=#E5F5EF}" />
-            <Label Text="Native Android skeletons, controlled by MAUI bindable properties."
+            <Label Text="Native Android skeletons and synchronized ShimmerGroupView, controlled by MAUI bindable properties."
                    FontSize="14" TextColor="{AppThemeBinding Light=#4E6765, Dark=#A9C7BF}" />
             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
                 <Label Text="Loading" Grid.Row="0" VerticalOptions="Center" />
@@ -22,18 +22,22 @@
             </Grid>
             <Border StrokeThickness="0" Padding="18" BackgroundColor="{AppThemeBinding Light=White, Dark=#1B3332}">
                 <Border.StrokeShape><RoundRectangle CornerRadius="20" /></Border.StrokeShape>
-                <shimmer:ShimmerContentView x:Name="PreviewHost" HeightRequest="156" IsLoading="{Binding Source={x:Reference LoadingSwitch}, Path=IsToggled, x:DataType=Switch}">
+                <shimmer:ShimmerContentView x:Name="PreviewHost" HeightRequest="156"
+                                            TransitionDurationMilliseconds="180"
+                                            IsLoading="{Binding Source={x:Reference LoadingSwitch}, Path=IsToggled, x:DataType=Switch}">
                     <shimmer:ShimmerContentView.Skeleton>
-                        <Grid ColumnDefinitions="56,*" RowDefinitions="56,20,16,16" RowSpacing="12" ColumnSpacing="16">
-                            <shimmer:SkeletonView x:Name="Avatar" CornerRadius="28" Palette="Cool" />
-                            <VerticalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
-                                <shimmer:SkeletonView x:Name="TitleBlock" HeightRequest="16" Palette="Cool" />
-                                <shimmer:SkeletonView HeightRequest="10" WidthRequest="110" HorizontalOptions="Start" Palette="Cool" />
-                            </VerticalStackLayout>
-                            <shimmer:SkeletonView Grid.Row="1" Grid.ColumnSpan="2" CornerRadius="5" Palette="Cool" />
-                            <shimmer:SkeletonView Grid.Row="2" Grid.ColumnSpan="2" CornerRadius="5" Palette="Cool" />
-                            <shimmer:SkeletonView Grid.Row="3" Grid.ColumnSpan="2" WidthRequest="156" HorizontalOptions="Start" CornerRadius="5" Palette="Cool" />
-                        </Grid>
+                        <shimmer:ShimmerGroupView x:Name="CardGroup" DurationMilliseconds="1200" StaggerDelayMilliseconds="70">
+                            <Grid ColumnDefinitions="56,*" RowDefinitions="56,20,16,16" RowSpacing="12" ColumnSpacing="16">
+                                <shimmer:SkeletonView x:Name="Avatar" CornerRadius="28" Palette="Cool" />
+                                <VerticalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                                    <shimmer:SkeletonView x:Name="TitleBlock" HeightRequest="16" Palette="Cool" />
+                                    <shimmer:SkeletonView HeightRequest="10" WidthRequest="110" HorizontalOptions="Start" Palette="Cool" />
+                                </VerticalStackLayout>
+                                <shimmer:SkeletonView Grid.Row="1" Grid.ColumnSpan="2" CornerRadius="5" Palette="Cool" />
+                                <shimmer:SkeletonView Grid.Row="2" Grid.ColumnSpan="2" CornerRadius="5" Palette="Cool" />
+                                <shimmer:SkeletonView Grid.Row="3" Grid.ColumnSpan="2" WidthRequest="156" HorizontalOptions="Start" CornerRadius="5" Palette="Cool" />
+                            </Grid>
+                        </shimmer:ShimmerGroupView>
                     </shimmer:ShimmerContentView.Skeleton>
                     <shimmer:ShimmerContentView.LoadedContent>
                         <VerticalStackLayout x:Name="LoadedPanel" Spacing="8">
@@ -46,7 +50,7 @@
             </Border>
             <Label Text="Styles" FontSize="16" FontAttributes="Bold"/>
             <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="5">
-                <shimmer:SkeletonView x:Name="SweepBlock" HeightRequest="56" Palette="Warm" CornerRadius="18"/>
+                <shimmer:SkeletonView x:Name="SweepBlock" HeightRequest="56" Palette="Warm" CornerRadius="18" RepeatDelayMilliseconds="250"/>
                 <shimmer:SkeletonView x:Name="PulseBlock" Grid.Column="1" HeightRequest="56" AnimationStyle="Pulse" Palette="HighContrast" CornerRadius="18"/>
                 <shimmer:SkeletonView x:Name="WaveBlock" Grid.Column="2" HeightRequest="56" AnimationStyle="Wave" Palette="Cool" CornerRadius="18"/>
                 <Label Text="SWEEP" Grid.Row="1" FontSize="10" HorizontalTextAlignment="Center"/>
