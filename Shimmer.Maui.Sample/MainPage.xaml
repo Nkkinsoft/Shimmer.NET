@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shimmer="clr-namespace:Shimmer.NET.Maui;assembly=Shimmer.NET.Maui"
+             x:Class="Shimmer.Maui.Sample.MainPage"
+             BackgroundColor="{AppThemeBinding Light=#EFF5F2, Dark=#112323}">
+    <ScrollView>
+        <VerticalStackLayout Padding="24,24,24,36" Spacing="18">
+            <Label Text="NKKINSOFT / UI LAB" FontSize="11" FontAttributes="Bold"
+                   TextColor="{AppThemeBinding Light=#286A56, Dark=#82D6B4}" CharacterSpacing="2" />
+            <Label Text="Shimmer for MAUI" FontSize="30" FontAttributes="Bold"
+                   TextColor="{AppThemeBinding Light=#182C32, Dark=#E5F5EF}" />
+            <Label Text="Native Android skeletons and synchronized ShimmerGroupView, controlled by MAUI bindable properties."
+                   FontSize="14" TextColor="{AppThemeBinding Light=#4E6765, Dark=#A9C7BF}" />
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+                <Label Text="Loading" Grid.Row="0" VerticalOptions="Center" />
+                <Switch x:Name="LoadingSwitch" Grid.Row="0" Grid.Column="1" IsToggled="True" />
+                <Label Text="Reduce motion (static)" Grid.Row="1" VerticalOptions="Center"/>
+                <Switch x:Name="ReduceSwitch" Grid.Row="1" Grid.Column="1" Toggled="OnReduce"/>
+                <Label Text="RTL reading direction" Grid.Row="2" VerticalOptions="Center"/>
+                <Switch x:Name="RtlSwitch" Grid.Row="2" Grid.Column="1" Toggled="OnRtl"/>
+            </Grid>
+            <Border StrokeThickness="0" Padding="18" BackgroundColor="{AppThemeBinding Light=White, Dark=#1B3332}">
+                <Border.StrokeShape><RoundRectangle CornerRadius="20" /></Border.StrokeShape>
+                <shimmer:ShimmerContentView x:Name="PreviewHost" HeightRequest="156"
+                                            TransitionDurationMilliseconds="180"
+                                            IsLoading="{Binding Source={x:Reference LoadingSwitch}, Path=IsToggled, x:DataType=Switch}">
+                    <shimmer:ShimmerContentView.Skeleton>
+                        <shimmer:ShimmerGroupView x:Name="CardGroup" DurationMilliseconds="1200" StaggerDelayMilliseconds="70">
+                            <Grid ColumnDefinitions="56,*" RowDefinitions="56,20,16,16" RowSpacing="12" ColumnSpacing="16">
+                                <shimmer:SkeletonView x:Name="Avatar" CornerRadius="28" Palette="Cool" />
+                                <VerticalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                                    <shimmer:SkeletonView x:Name="TitleBlock" HeightRequest="16" Palette="Cool" />
+                                    <shimmer:SkeletonView HeightRequest="10" WidthRequest="110" HorizontalOptions="Start" Palette="Cool" />
+                                </VerticalStackLayout>
+                                <shimmer:SkeletonView Grid.Row="1" Grid.ColumnSpan="2" CornerRadius="5" Palette="Cool" />
+                                <shimmer:SkeletonView Grid.Row="2" Grid.ColumnSpan="2" CornerRadius="5" Palette="Cool" />
+                                <shimmer:SkeletonView Grid.Row="3" Grid.ColumnSpan="2" WidthRequest="156" HorizontalOptions="Start" CornerRadius="5" Palette="Cool" />
+                            </Grid>
+                        </shimmer:ShimmerGroupView>
+                    </shimmer:ShimmerContentView.Skeleton>
+                    <shimmer:ShimmerContentView.LoadedContent>
+                        <VerticalStackLayout x:Name="LoadedPanel" Spacing="8">
+                            <Label Text="Product loaded" FontSize="20" FontAttributes="Bold"/>
+                            <Label Text="The normal MAUI content is retained while loading. Its own visibility and bindings are not changed." FontSize="13" />
+                            <Button Text="Tap to verify content" Clicked="OnLoadedButton" />
+                        </VerticalStackLayout>
+                    </shimmer:ShimmerContentView.LoadedContent>
+                </shimmer:ShimmerContentView>
+            </Border>
+            <Label Text="Styles" FontSize="16" FontAttributes="Bold"/>
+            <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="5">
+                <shimmer:SkeletonView x:Name="SweepBlock" HeightRequest="56" Palette="Warm" CornerRadius="18" RepeatDelayMilliseconds="250"/>
+                <shimmer:SkeletonView x:Name="PulseBlock" Grid.Column="1" HeightRequest="56" AnimationStyle="Pulse" Palette="HighContrast" CornerRadius="18"/>
+                <shimmer:SkeletonView x:Name="WaveBlock" Grid.Column="2" HeightRequest="56" AnimationStyle="Wave" Palette="Cool" CornerRadius="18"/>
+                <Label Text="SWEEP" Grid.Row="1" FontSize="10" HorizontalTextAlignment="Center"/>
+                <Label Text="PULSE" Grid.Row="1" Grid.Column="1" FontSize="10" HorizontalTextAlignment="Center"/>
+                <Label Text="WAVE" Grid.Row="1" Grid.Column="2" FontSize="10" HorizontalTextAlignment="Center"/>
+            </Grid>
+            <Button x:Name="SelfTestButton" Text="Run device self-test" Clicked="OnSelfTest"
+                    BackgroundColor="#286A56" TextColor="White" CornerRadius="12" HeightRequest="48"/>
+            <Label x:Name="Status" Text="Try toggling loading, RTL, reduce motion, and backgrounding the app."
+                   FontSize="13" TextColor="{AppThemeBinding Light=#4E6765, Dark=#A9C7BF}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>
