@@ -2,10 +2,11 @@
 
 All notable changes to **Shimmer.NET** will be documented in this file.
 
-## [Unreleased]
+## [2.1.2] - 2027-01-02
 
 - Infinite standalone drawables with a nonzero repeat delay reuse their sampled progress and eliminate redundant static-delay redraw requests. The no-delay and finite-animation paths keep their existing behavior.
 - Sample app now includes a rendering laboratory: 1, 20 or 100 placeholders with independent/shared clocks and overlay/mask rendering, optional repeat delay, measured Android FrameMetrics and process/UI-thread diagnostics with copyable results.
+- Introduced the companion **`Shimmer.NET.Maui` (`2.1.2-preview.1`)** NuGet package for .NET MAUI 10/11 Android (`SkeletonView`, synchronized `ShimmerGroupView`, `ShimmerContentView` with optional cross-fade, native Android handlers, and full `Shimmer.NET` style/palette/Material 3 parity).
 
 ## [2.1.1] - 2027-01-02
 
