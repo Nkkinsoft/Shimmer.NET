@@ -33,6 +33,11 @@ internal static class ShimmerMath
     internal static float ClampLastLineWidthFraction(float fraction)
         => float.IsFinite(fraction) ? Math.Clamp(fraction, 0.1f, 1f) : 0.6f;
 
+    // Only infinite internal animations with a real constant delay may reuse delay frames.
+    // Finite animations retain their existing final callback behavior.
+    internal static bool CanReuseStandaloneDelay(long repeatDelay, int repeatCount, bool externallyDriven, bool ownAnimator)
+        => repeatDelay > 0 && repeatCount == -1 && !externallyDriven && ownAnimator;
+
     internal static float StaggeredProgress(float progress, int index, float stagger, float range)
     {
         if (!float.IsFinite(progress) || !float.IsFinite(stagger) || !float.IsFinite(range) || range <= 0f)

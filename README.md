@@ -300,3 +300,7 @@ See [library_roadmap.md](library_roadmap.md) for the current feature roadmap and
 ## License
 
 `Shimmer.NET` is released under the [MIT License](LICENSE).
+
+### On-device rendering laboratory
+
+Open **Performance laboratory** in the Android sample. Compare 1, 20 and 100 placeholders in independent or shared-shader overlay/mask modes. The optional 1-second repeat delay exposes redraw suppression without inferring dropped frames from intentional idle periods. Reports contain actual measured Android window-frame timing, process CPU and UI-thread managed allocation counts, with limitations described in [the measurement protocol](docs/rendering-lab.md). Physical-device results are not bundled.

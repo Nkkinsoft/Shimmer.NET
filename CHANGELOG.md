@@ -2,6 +2,11 @@
 
 All notable changes to **Shimmer.NET** will be documented in this file.
 
+## [Unreleased]
+
+- Infinite standalone drawables with a nonzero repeat delay reuse their sampled progress and eliminate redundant static-delay redraw requests. The no-delay and finite-animation paths keep their existing behavior.
+- Sample app now includes a rendering laboratory: 1, 20 or 100 placeholders with independent/shared clocks and overlay/mask rendering, optional repeat delay, measured Android FrameMetrics and process/UI-thread diagnostics with copyable results.
+
 ## [2.1.1] - 2027-01-02
 
 - The synchronized group and recycler clocks now stop if every loading host is hidden, detached, paused or disposed. A paused child retains its progress and no longer borrows a moving shared shader from siblings. Host lifetime events are unsubscribed on release.

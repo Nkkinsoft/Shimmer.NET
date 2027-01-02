@@ -33,6 +33,17 @@
                 android:textColor="@color/textSecondary"
                 android:layout_marginBottom="32dp" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBenchmark"
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:text="Performance laboratory"
+                android:textAllCaps="false"
+                android:textSize="16sp"
+                app:cornerRadius="12dp"
+                android:layout_marginBottom="24dp"
+                style="@style/Widget.MaterialComponents.Button" />
+
             <!-- Category: Rich Samples -->
             <TextView
                 android:layout_width="wrap_content"

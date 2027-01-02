@@ -1,7 +1,24 @@
 using Shimmer.NET.Drawables;
 using Shimmer.NET.Helpers;
+using Shimmer.Sample;
 
 var checks = 0;
+
+// Frame statistics are intentionally pure .NET and validated independently of the phone.
+var emptyStats = BenchmarkStatistics.Calculate([]);
+Check(emptyStats.Count == 0 && emptyStats.MeanMs == 0, "empty frame sample has no measured data");
+var stats = BenchmarkStatistics.Calculate([4_000_000, 1_000_000, 3_000_000, 2_000_000]);
+Check(stats.Count == 4 && stats.MeanMs == 2.5 && stats.MedianMs == 2.5 && stats.P95Ms == 4 && stats.MaxMs == 4,
+    "frame metrics sort, exact even median and nearest-rank p95");
+var odd = BenchmarkStatistics.Calculate([5_000_000, 1_000_000, 2_000_000]);
+Check(odd.MedianMs == 2, "odd median");
+var percentile = BenchmarkStatistics.Calculate(Enumerable.Range(1, 20).Select(i => (long)i * 1_000_000).ToArray());
+Check(percentile.P95Ms == 19 && percentile.MaxMs == 20, "nearest-rank p95 for 20 frames");
+Check(!BenchmarkStatistics.MissesDeadline(9, 10) && BenchmarkStatistics.MissesDeadline(10, 10)
+    && BenchmarkStatistics.MissesDeadline(11, 10), "OS deadline boundary");
+Check(!BenchmarkStatistics.MissesDeadline(-1, 10) && !BenchmarkStatistics.MissesDeadline(10, -1),
+    "unavailable duration or deadline isn't evidence of a miss");
+
 
 // External clock lifecycle and delay invalidation policy.
 for (int bits = 0; bits < 8; bits++)
@@ -25,6 +42,19 @@ for (int tick = 1; tick <= 180; tick++)
     previous = next;
 }
 Check(invalidations == 121, "simulated 2s sweep + 1s delay requires 121 of 180 redraw requests");
+
+// Standalone optimization uses the same pixel policy as external progress, but only for
+// infinite delayed self-driven animators. Test all relevant lifecycle/timing gates.
+Check(ShimmerMath.CanReuseStandaloneDelay(1000, -1, false, true), "infinite standalone delay can reuse pixels");
+Check(!ShimmerMath.CanReuseStandaloneDelay(0, -1, false, true), "ordinary zero-delay animator unchanged");
+Check(!ShimmerMath.CanReuseStandaloneDelay(1000, 0, false, true), "finite final callback unchanged");
+Check(!ShimmerMath.CanReuseStandaloneDelay(1000, 3, false, true), "finite repeated callbacks unchanged");
+Check(!ShimmerMath.CanReuseStandaloneDelay(1000, -1, true, true), "external clock owns invalidation");
+Check(!ShimmerMath.CanReuseStandaloneDelay(1000, -1, false, false), "foreign animator callback unchanged");
+Check(ShimmerMath.ProgressChangesPixels(float.NaN, 1.5f), "first callback redraws even if entering a delay");
+Check(ShimmerMath.ProgressChangesPixels(1.5f, 1f), "reverse repeat-delay exit must redraw");
+Check(ShimmerMath.ProgressChangesPixels(0f, 1.5f), "reverse repeat-delay entry must redraw");
+Check(!ShimmerMath.ProgressChangesPixels(1.5f, 1.7f), "infinite standalone repeat delay does not redraw static pixels");
 
 // StaggeredProgress
 Near(ShimmerMath.StaggeredProgress(0.5f, 0, 0.2f, 1.0f), 0.5f, "index 0 unchanged");
