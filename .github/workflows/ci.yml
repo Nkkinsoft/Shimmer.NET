@@ -65,6 +65,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $files = Get-ChildItem -Path artifacts/nuget -Include *.nupkg,*.snupkg -File | ForEach-Object { $_.FullName }
+          $files = Get-ChildItem -Path artifacts/nuget/* -Include *.nupkg,*.snupkg -File | ForEach-Object { $_.FullName }
           if (-not $files) { throw "No package files found in artifacts/nuget." }
           gh release create $tag $files --title "Shimmer.NET $tag" --generate-notes
